@@ -120,8 +120,13 @@ static void file_set(const char *path, const char *key, const char *val, int dro
  * front-end on every frame that page is drawn, and cfg_get opens
  * and scans the settings file on every call. The value is cached
  * here instead; cfg_set drops the cache whenever the key is saved,
- * so a change still lands the moment it is made. */
+ * so a change still lands the moment it is made. np_get (the Music
+ * page's SHOW TRACK NAMES row) and vsync_get's settings-file
+ * fallback (the Display page's VSYNC row) are drawn the same way
+ * and cache the same way. */
 static int s_warn_cache = -1;
+static int s_np_cache = -1;
+static int s_vsync_cache = -1;
 
 static void cfg_set(const char *key, int val)
 {
@@ -130,6 +135,8 @@ static void cfg_set(const char *key, int val)
     snprintf(v, sizeof v, "%d", val);
     file_set(path, key, v, 0);
     if (!strcmp(key, "cheat_warnings")) s_warn_cache = -1;
+    if (!strcmp(key, "now_playing")) s_np_cache = -1;
+    if (!strcmp(key, "vsync")) s_vsync_cache = -1;
 }
 
 /* options.txt: the file beside the settings file. val NULL drops the
@@ -597,7 +604,9 @@ static int  vsync_get(intptr_t a)
 {
     const char *e = getenv("RECOMP_VSYNC");
     (void)a;
-    return e ? atoi(e) != 0 : cfg_get("vsync", 1);
+    if (e) return atoi(e) != 0;
+    if (s_vsync_cache < 0) s_vsync_cache = cfg_get("vsync", 1) != 0;
+    return s_vsync_cache;
 }
 static void vsync_set(intptr_t a, int on)
 { (void)a; cfg_set("vsync", on); options_set_int("RECOMP_VSYNC", on); setenv("RECOMP_VSYNC", on ? "1" : "0", 1); }
@@ -1451,7 +1460,7 @@ static const char *district_about(intptr_t a, char *buf, size_t n)
  * file's now_playing key is the store, and the setter also pushes
  * the live value into the kernel, whose own lazy seed reads the
  * same key before the first banner of a session. */
-static int  np_get(intptr_t a) { (void)a; return cfg_get("now_playing", 1); }
+static int  np_get(intptr_t a) { (void)a; if (s_np_cache < 0) s_np_cache = cfg_get("now_playing", 1) != 0; return s_np_cache; }
 static void np_set(intptr_t a, int on)
 { (void)a; on = !!on; cfg_set("now_playing", on); xbox_now_playing_enable(on); }
 static const char *np_about(intptr_t a, char *buf, size_t n)
