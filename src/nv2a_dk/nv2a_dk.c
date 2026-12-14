@@ -3156,6 +3156,10 @@ static int      s_pace_seen_scene;
 static uint32_t s_pace_prev_draws;
 static int      s_pace_interval = -1;  /* swap interval the divider last set; -1 = untouched */
 
+/* Quick start (port/recomp_manual.c); weak so a build without it links. */
+__attribute__((weak)) void recomp_boot_scene_seen(void);
+__attribute__((weak)) void recomp_boot_scene_seen(void) {}
+
 static uint64_t pace_now_ns(void)
 {
     struct timespec ts;
@@ -3261,6 +3265,7 @@ static void fpscap_throttle(int show_loading)
         if (!show_loading && frame_draws >= 100 && !s_pace_seen_scene) {
             s_pace_seen_scene = 1;
             pace_interval();    /* the vsync divider starts with the scene */
+            recomp_boot_scene_seen();   /* quick start's hurry stops here */
         }
     }
     if (show_loading || !s_pace_seen_scene || !s_frame_period)

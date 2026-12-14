@@ -129,7 +129,9 @@ from your own copy of the game.
   skating in it (on by default; off is the game as it shipped).
   Controller carries the right-stick camera (the camera eases back
   when released by default, and does not hold its view unless you
-  turn that on) and a Rumble switch (on by default, as on the Xbox). Music plays a
+  turn that on), a Rumble switch (on by default, as on the Xbox) and
+  Quick Start, off by default, which lets Start or A hurry the graffiti
+  warning before the title (from the next start). Music plays a
   track, selects one of the game's whole DJ mixes for the next stream
   open, or plays your own tracks: `.ADX` files dropped in the
   `custom_tracks` folder beside the .nro are checked when the menu

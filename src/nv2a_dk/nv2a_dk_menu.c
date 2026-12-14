@@ -734,6 +734,10 @@ static int  hold_get(intptr_t a) { (void)a; return nv_window_pref_rstick_holdvie
 static void hold_set(intptr_t a, int on) { (void)a; rcam_set_hold(on); }
 static int  rumble_get(intptr_t a) { (void)a; return nv_window_pref_rumble(); }
 static void rumble_set(intptr_t a, int on) { (void)a; rumble_set_pref(on); }
+/* Quick start (port/recomp_manual.c): read once, at the first pad
+ * poll of a run, so a change here is for the next start. */
+static int  quick_get(intptr_t a) { (void)a; return cfg_get("quick_start", 0); }
+static void quick_set(intptr_t a, int on) { (void)a; cfg_set("quick_start", !!on); }
 static int  layout_get(intptr_t a) { (void)a; return nv_window_pref_nintendo_layout(); }
 static void layout_set_row(intptr_t a, int on) { (void)a; layout_set(on); }
 static int  sw_get(intptr_t a) { return switch_get(&k_sw[a]); }
@@ -771,6 +775,7 @@ static const DkRow k_controller_rows[] = {
     */
     SECTION("PAD"),
     CHECK("NINTENDO LAYOUT (A/B, X/Y)", "The face buttons by their printed names: A does what A says, and B what B says. The game's own prompts are drawn for an Xbox pad and do not move. Applies at once; kept in the settings file and options.txt.", layout_get, layout_set_row),
+    CHECK("QUICK START (NEXT START)", "Press Start or A during the screens before the title and the graffiti warning hurries past instead of making you wait it out. Off by default: the start-up runs at its own pace, as it shipped. It is read when the game starts, so a change applies from the next start; kept in the settings file.", quick_get, quick_set),
     CHECK("RUMBLE", "The controller vibrates when the game asks it to, as the Xbox pad did. Off keeps the controller still. Applies at once; kept in the settings file.", rumble_get, rumble_set),
     CHECKA("BOTH STICKS IN GAME MENUS (RESTART)", "The left and the right sticks both move through the game's own menus. Takes effect from the next start; kept in options.txt.", sw_get, sw_set, SW_STICKBOTH),
 };
@@ -1973,6 +1978,7 @@ static void reset_apply(void)
     rcam_set_hold(1);
     layout_set(0);          /* nintendo_layout=0 */
     rumble_set_pref(1);     /* rumble on: the game's behaviour */
+    quick_set(0, 0);        /* quick start off */
     switch_reset(&k_sw[SW_STICKBOTH], 0);
     /* Cheats */
     warn_set(0, 1);         /* cheat_warnings back on */
