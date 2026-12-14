@@ -270,12 +270,13 @@ write_default_options() {
         "" \
         "# Widescreen: 1 = STRETCH, the game's 4:3 picture stretched to" \
         "# fill the screen; 0 = 4:3, the picture at its own shape, with" \
-        "# black bars at the sides. TRUE WIDE (widescreen on, stretch" \
-        "# off) is picked in the in-game menu, which writes both lines" \
-        "# to options.txt. The stretch defaults on in code, so this" \
-        "# file ships no stretch= line; the title screen stays 4:3" \
-        "# in every mode." \
+        "# black bars at the sides." \
         "widescreen=1" \
+        "" \
+        "# True widescreen (experimental): with widescreen=1, show more of" \
+        "# the city at the sides instead of stretching; the title screen" \
+        "# stays 4:3 with bars. The Graphics page's TRUE WIDESCREEN row." \
+        "wide_true=0" \
         "" \
         "# Internal resolution: 1 = the Xbox's 640x480, 2 = twice that, up to 4." \
         "# Each step costs GPU time." \

@@ -120,6 +120,8 @@
 #include <time.h>   /* clock_gettime: the frame cap's monotonic clock */
 
 extern ptrdiff_t xbox_GetMemoryOffset(void);
+extern int nv2a_wide_scene(void);   /* kernel/nv2a_host_api_dk.c */
+extern int nv2a_wide_true(void);
 
 /* ── The device, the queue, command memory ─────────────────────────── */
 
@@ -230,6 +232,7 @@ static struct {
     uint32_t lit, lit_push;             /* lit fixed-function draws, light pushes */
     uint32_t texgen, texmat;            /* fixed-function draws: generated coordinates, a texture matrix only */
     uint32_t fogged;                    /* draws with the fog unit on */
+    uint32_t wide_squeezed;             /* 2D draws true widescreen squeezed */
     /* Draws by alpha test, for the early depth test: off (or ALWAYS); on
      * but unable to fail (>= 0, <= 255); on without depth writes; on with
      * them. And the commonest func/ref pairs among those it can fail. */
@@ -710,6 +713,10 @@ static UboVsDraw s_sh_vsd;
 static UboFsDraw s_sh_fsd;
 static uint32_t  s_prog_gen_pushed, s_const_gen_pushed, s_prog_versions;
 static uint32_t  s_prog_lo, s_prog_hi, s_prog_writes_c;
+/* The v registers the current program reads (bit N: vN), as nv2a_vsh.c
+ * counts them for the GL renderer: true widescreen picks out D3D's
+ * screen-space pass-through program by it (0x1F9B). */
+static uint32_t  s_prog_inputs;
 /* The pack's shaders for the current program and combiners (NULL: the
  * ubershader), and what is bound. */
 static const DkShader *s_vs_spec, *s_fs_spec, *s_cur_vs, *s_cur_fs;
@@ -3864,7 +3871,10 @@ static void present(int show_loading)
         dst.z = 0;
         dst.depth = 1;
 #if defined(XBOXRECOMP_DK_MENU)
-        if (xbox_video_widescreen()) {  /* widescreen: fill the screen, no letterbox */
+        /* True widescreen fills only for a scene the game widened: the
+         * title is still drawn for 4:3 and keeps its bars. */
+        if (xbox_video_widescreen() && (!nv2a_wide_true() || nv2a_wide_scene())) {
+            /* widescreen: fill the screen, no letterbox */
             dst.width = s_fb_w; dst.height = s_fb_h; dst.x = 0; dst.y = 0;
         }
 #endif
@@ -4085,6 +4095,7 @@ static void vp_push_program(const Nv2aRawBatch *b)
 {
     uint32_t pc, lo = b->vp_start, hi, end = b->vp_slots < 136 ? b->vp_slots : 136;
     uint32_t dec[136][4];
+    uint32_t inputs = 0;
     int writes_c = 0;
 
     if (s_prog_gen_pushed == b->vp_prog_gen)
@@ -4093,6 +4104,7 @@ static void vp_push_program(const Nv2aRawBatch *b)
     s_prog_versions++;
     if (lo >= end) {
         s_prog_lo = s_prog_hi = 0;
+        s_prog_inputs = 0;
         s_vs_spec = NULL;
         s_vs_key = 0;
         return;
@@ -4102,6 +4114,9 @@ static void vp_push_program(const Nv2aRawBatch *b)
         vp_decode1(t, dec[pc]);
         if (fld(t, 3, 12, 4) && !fld(t, 3, 11, 1))
             writes_c = 1;
+        /* A, B and C each select the input bank with mux 2. */
+        if (fld(t, 2, 26, 2) == 2 || fld(t, 2, 11, 2) == 2 || fld(t, 3, 28, 2) == 2)
+            inputs |= 1u << fld(t, 1, 9, 4);
         if (fld(t, 3, 0, 1)) {
             pc++;
             break;
@@ -4111,6 +4126,7 @@ static void vp_push_program(const Nv2aRawBatch *b)
     s_prog_lo = lo;
     s_prog_hi = hi;
     s_prog_writes_c = (uint32_t)writes_c;
+    s_prog_inputs = inputs;
     {
         uint64_t key = dk_vs_key(lo, hi - lo, b->vp_program);
         s_vs_key = key;
@@ -5303,6 +5319,74 @@ static uint32_t fs_memo_slot(const uint32_t *k)
     return (h ^ (h >> 16)) & (FS_MEMO - 1);
 }
 
+/* ---- true widescreen (experimental): the 2D squeeze ----------------
+ * With TRUE WIDESCREEN on, the game side (port/recomp_manual.c) widens
+ * the 3D camera and the 640x480 frame holds a 16:9 view squeezed by
+ * nv2a_wide_squeeze() (0.75), which the presenter stretches back. The
+ * 2D the title draws over it has to be squeezed by the same factor or
+ * every overlay comes out a third too wide. This is the GL renderer's
+ * rule (nv2a_gl.c, g_wide_squeeze) on this back end: a draw through
+ * D3D's pass-through program (inputs 0x1F9B) to the 640x480 surface,
+ * smaller than nearly the whole screen in both directions (a backdrop
+ * or a fade is left to fill the width), and not sampling a surface
+ * the title drew (the boost blur's copies of the frame, which must
+ * cover what the scene covers). Not ported yet: the HUD's move to the
+ * screen's edges, the boost haze's widening and the framed-3D shift
+ * of the character select; the GL renderer has all three. */
+extern float nv2a_wide_squeeze(void);
+
+static int wide_attr0_xy(const Nv2aRawBatch *b, uint32_t v, float xy[2])
+{
+    if (b->attr_direct & 1u) {
+        const uint8_t *p = b->direct[0].ptr;
+        if (!p || b->direct[0].type != 2 || b->direct[0].size < 2)
+            return 0;
+        memcpy(xy, p + (size_t)v * b->direct[0].stride, 8);
+        return 1;
+    }
+    if (!b->attrs)
+        return 0;
+    if (b->attrs_packed) {
+        /* attribute 0 is the first converted one */
+        uint32_t np = (uint32_t)__builtin_popcount(b->attr_present & (uint16_t)~b->attr_direct);
+        memcpy(xy, b->attrs + ((size_t)v * np) * 4, 8);
+    } else {
+        memcpy(xy, b->attrs + ((size_t)v * 16) * 4, 8);
+    }
+    return 1;
+}
+
+static int wide_squeeze_draw(const Nv2aRawBatch *b)
+{
+    const uint32_t *r = b->regs;
+    float lo = 1e30f, hi = -1e30f, ylo = 1e30f, yhi = -1e30f, xy[2];
+    uint32_t v, i, n = b->vertex_count;
+
+    if (b->xform != 2 || s_prog_inputs != 0x1F9Bu || !(b->attr_present & 1u))
+        return 0;
+    if ((r[0x200 / 4] >> 16) != 640 || (r[0x204 / 4] >> 16) != 480)
+        return 0;
+    if (!n || n > 4096 || !nv2a_wide_scene() || nv2a_wide_squeeze() >= 0.999f)
+        return 0;
+    for (v = 0; v < n; v++) {
+        if (!wide_attr0_xy(b, v, xy))
+            return 0;
+        if (xy[0] < lo) lo = xy[0];
+        if (xy[0] > hi) hi = xy[0];
+        if (xy[1] < ylo) ylo = xy[1];
+        if (xy[1] > yhi) yhi = xy[1];
+    }
+    /* Title pixels: 1.8 of NDC's 2 is 576 of 640 and 432 of 480. */
+    if (hi - lo >= 576.0f || yhi - ylo >= 432.0f)
+        return 0;
+    for (i = 0; i < 4; i++) {
+        uint32_t base = (0x1B00u + i * 0x40u) / 4;
+        if ((r[base + 3] & 0x40000000u) && b->tex_va[i] && surf_find(b->tex_va[i]))
+            return 0;
+    }
+    return 1;
+}
+
 static void dk_draw_raw_body(const Nv2aRawBatch *b)
 {
     const uint32_t *r = b->regs;
@@ -5374,6 +5458,16 @@ static void dk_draw_raw_body(const Nv2aRawBatch *b)
          * nv2a_clip): 0 at x1. */
         vd.aa[2] = 0.5f / s->scx - 0.5f;
         vd.aa[3] = 0.5f / s->scy - 0.5f;
+    }
+    if (wide_squeeze_draw(b)) {
+        /* x' = c + q (x - c) about the surface's centre c, folded into
+         * the uniforms nv2a_clip already applies (u_surf.x scales,
+         * u_aa.z shifts before it), so no shader changes: the pack's
+         * builds and the ubershaders both take it as they are. */
+        float q = nv2a_wide_squeeze(), c = 0.5f * (float)s->w;
+        vd.surf[0] *= q;
+        vd.aa[2] += c * (1.0f - q) / q;
+        s_st.wide_squeezed++;
     }
     vd.mode[0] = b->xform;
     vd.mode[1] = b->attr_present;
@@ -5810,7 +5904,8 @@ void nv2a_dk_perf(char *buf, size_t n, double secs)
              " %.0f KB, textures %.0f KB, uniforms %.0f KB (data ring %s, cleaning %.2f ms);"
              " made %u surfaces %u depth %u textures;"
              " %u new keys recorded (%u pending); %u shaders built on the console taken into use;"
-             " %u lit draws (%u light changes), %u fogged, %u texgen + %u texture-matrix draws",
+             " %u lit draws (%u light changes), %u fogged, %u texgen + %u texture-matrix draws,"
+             " %u widescreen-squeezed 2D draws",
              s_st.gpu_frames ? s_st.gpu_ns / 1e6 / s_st.gpu_frames : 0.0,
              (double)s_scale, s_scale_mode == DYN_AUTO ? " dynamic" : "",
              s_last ? s_last->pw : 0u, s_last ? s_last->ph : 0u, s_fb_w, s_fb_h,
@@ -5830,7 +5925,8 @@ void nv2a_dk_perf(char *buf, size_t n, double secs)
              s_st.b_vtx / 1024.0 / f, s_st.b_idx / 1024.0 / f, s_st.b_tex / 1024.0 / f,
              s_st.b_push / 1024.0 / f, s_data_cached > 0 ? "cached" : "uncached",
              (double)s_data_clean_ticks * tick_ms / f, s_st.surfs, s_st.depths, s_st.texs,
-             s_keys_new, s_keylen, s_st.built, s_st.lit, s_st.lit_push, s_st.fogged, s_st.texgen, s_st.texmat);
+             s_keys_new, s_keylen, s_st.built, s_st.lit, s_st.lit_push, s_st.fogged, s_st.texgen, s_st.texmat,
+             s_st.wide_squeezed);
     /* What the executor thread reads per frame, and its time in the walk
      * with everything under it (the renderer's share is the line above):
      * the rest is reading the stream and gathering each draw. */

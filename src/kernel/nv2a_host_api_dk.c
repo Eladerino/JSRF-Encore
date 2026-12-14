@@ -105,9 +105,27 @@ void nv2a_set_wide_scene(int on) { g_wide_scene = on ? 1 : 0; }
  * row drives, which makes nv2a_wide_scene() false under every option
  * combination by construction. JSRF_WIDE_STRETCH itself survives
  * only as the migration input read in nv2a_widescreen() above. */
+/* True widescreen (Dec 2026, experimental, off by default) brings the
+ * guest-side widening back as an opt-in: RECOMP_WIDE_TRUE (options.txt
+ * wide_true, the Graphics page's TRUE WIDESCREEN row) makes widescreen
+ * show more of the world instead of stretching, with nv2a_dk.c squeezing
+ * the 2D overlays to match. With it off, everything above holds. */
+static int g_wide_true = -1;
+
+int nv2a_wide_true(void)
+{
+    if (g_wide_true < 0) {
+        const char *v = getenv("RECOMP_WIDE_TRUE");
+        g_wide_true = (v && atoi(v) != 0) ? 1 : 0;
+    }
+    return g_wide_true;
+}
+
+void nv2a_set_wide_true(int on) { g_wide_true = on ? 1 : 0; }
+
 static int nv2a_wide_stretch(void)
 {
-    return nv2a_widescreen();
+    return nv2a_widescreen() && !nv2a_wide_true();
 }
 
 int nv2a_wide_scene(void)

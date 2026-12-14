@@ -64,6 +64,8 @@ extern void xbox_area_names_enable(int on);
 extern int  xbox_area_banner_poll(char *name, size_t n, unsigned *seq_out);
 extern const char *recomp_version(void);
 extern int  nv2a_widescreen(void);
+extern int  nv2a_wide_true(void);
+extern void nv2a_set_wide_true(int on);
 extern void nv2a_set_widescreen(int on);
 
 /* ── The settings file and options.txt ───────────────────────────────
@@ -682,6 +684,10 @@ static void wide_set(intptr_t a, int on)
    * start; a widescreen choice made here must retire it, or the
    * choice (off, especially) would be overridden by the migration. */
   unsetenv("JSRF_WIDE_STRETCH"); options_set("JSRF_WIDE_STRETCH", NULL); }
+static int  widetrue_get(intptr_t a) { (void)a; return nv2a_wide_true(); }
+static void widetrue_set(intptr_t a, int on)
+{ (void)a; nv2a_set_wide_true(on); setenv("RECOMP_WIDE_TRUE", on ? "1" : "0", 1);
+  options_set_int("wide_true", on); }
 static const char *k_aniso_choices[] = { "OFF", "2X", "4X", "8X", "16X" };
 static const char *k_aniso_values[]  = { "0", "2", "4", "8", "16" };
 /* The stored choice (RECOMP_DK_ANISO in options.txt, exported to the
@@ -714,6 +720,7 @@ static void area_set(intptr_t a, int on)
 static const DkRow k_graphics_rows[] = {
     SECTION("PICTURE"),
     CHECK("WIDESCREEN", "Fill the whole screen with the game's 4:3 picture, stretched to fit. Off shows the picture at its own shape, with black bars at the sides. Applies at once; kept in the settings file and options.txt.", wide_get, wide_set),
+    CHECK("TRUE WIDESCREEN (EXPERIMENTAL)", "With WIDESCREEN on, show more of the city at the sides instead of stretching the picture, and keep the menus and HUD at their own shape. The title screen stays 4:3 with bars. Still being tested: the HUD stays near the middle rather than at the screen's edges, and the character select's windows may not line up. Off is the stretch above. Applies at once; kept in options.txt.", widetrue_get, widetrue_set),
     CHOICE("TEXTURE ANISOTROPY (RESTART)", "Sharper textures at glancing angles, up to the chosen level. The renderer's samplers are built with it, so it applies from the next start. Kept in options.txt. Your options.txt aniso choice is honoured until you change this.", aniso_get, aniso_set, k_aniso_choices),
     SECTION("POST-PROCESSING"),
     CHOICE("CRT FILTER", "The texture of a CRT television over the picture: fine dark lines between the picture's rows and the colour grille a tube's mask makes, stronger towards MAX. Applies at once; kept in options.txt.", postcrt_get, postcrt_set, k_post_choices),
@@ -1966,6 +1973,7 @@ static void reset_apply(void)
     fpsdrw_set(0, 0);       /* show_fps_drw=0 */
     /* Graphics */
     wide_set(0, 1);         /* widescreen=1: the shipped file's filled screen */
+    widetrue_set(0, 0);     /* true widescreen off: the stretch */
     aniso_set(0, 2);        /* 4X: the shipped aniso=4 */
     postcrt_set(0, 0);       /* post-processing off: the shipped defaults */
     postvig_set(0, 0);

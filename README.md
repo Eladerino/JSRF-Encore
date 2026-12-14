@@ -109,7 +109,8 @@ from your own copy of the game.
   aside first. It
   covers the picture (the widescreen setting: on by default, the
   4:3 image stretched to fill the screen, title and menus included;
-  off, the picture stays 4:3 with bars down the sides), internal
+  off, the picture stays 4:3 with bars down the sides; `wide_true=1`
+  turns on the experimental True Widescreen), internal
   resolution (1x to 4x), anisotropic filtering,
   the frame rate cap, the post-processing defaults, the shader cache, the run log (off by default;
   `log=1` writes one), and `fast_gpu`, the asynchronous
@@ -122,8 +123,9 @@ from your own copy of the game.
   file beside the .nro (some rows also write `options.txt`) and survive
   restarts unless marked session-only. Display carries just the frame
   settings (render scale, the frame rate cap, the counters). Graphics
-  carries the picture (the widescreen setting, anisotropic
-  filtering), a post-processing section (a CRT filter,
+  carries the picture (the widescreen setting, an experimental True
+  Widescreen that shows more of the city instead of stretching,
+  anisotropic filtering), a post-processing section (a CRT filter,
   a vignette, anti-aliasing and sharpening, all off by default) and
   Show Area Names, a short banner naming each area as you start
   skating in it (on by default; off is the game as it shipped).
