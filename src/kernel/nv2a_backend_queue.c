@@ -92,6 +92,9 @@ int nv2a_backend_queue_report(char *buf, unsigned long n, double frames)
 
 #include "platform/nx_threads.h"
 
+/* Wakes a title asleep in D3D's fence wait (xbox_memory_layout.c). */
+void xbox_nv2a_fence_written(void);
+
 enum { Q_WRAP = 0, Q_DRAW, Q_CLEAR, Q_FLIP, Q_STORE, Q_CALL };
 
 typedef struct {
@@ -756,6 +759,7 @@ void nv2a_backend_queue_store(volatile uint32_t *word, uint32_t value)
 
     if (!s_on || now_ok()) {
         __atomic_store_n((uint32_t *)word, value, __ATOMIC_RELEASE);
+        xbox_nv2a_fence_written();
         st_stores_now++;
         return;
     }
@@ -933,6 +937,7 @@ static void q_run(const uint8_t *rec)
     case Q_STORE: {
         const QStore *st = (const QStore *)(rec + sizeof(QHdr));
         __atomic_store_n((uint32_t *)st->word, st->value, __ATOMIC_RELEASE);
+        xbox_nv2a_fence_written();
         break;
     }
     case Q_CALL:

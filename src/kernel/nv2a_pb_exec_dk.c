@@ -358,10 +358,12 @@ const uint32_t *nv2a_pb_reg_shadow(void) { return s_reg; }
  * thread has made every call before it (nv2a_backend.h). */
 static void progress_store(volatile uint32_t *word, uint32_t value)
 {
-    if (nv2a_backend_queue_on())
-        nv2a_backend_queue_store(word, value);
-    else
-        *word = value;
+    if (nv2a_backend_queue_on()) {
+        nv2a_backend_queue_store(word, value);   /* wakes waiters when it lands */
+    } else {
+        __atomic_store_n((uint32_t *)word, value, __ATOMIC_RELEASE);
+        xbox_nv2a_fence_written();
+    }
 }
 
 static uint32_t s_sem_va;
