@@ -47,7 +47,9 @@ so expect bugs in later areas. Open issues and the testing setup are in the
 - **Picture.** Widescreen stretch (on by default), true widescreen or the
   original 4:3, internal resolution from 1x to 4x, anisotropic filtering,
   a frame rate counter, and optional CRT, vignette, anti-aliasing and
-  sharpening filters, all off by default.
+  sharpening filters, all off by default. Show Area Names puts a short
+  banner up naming each area as you start skating in it (on by default;
+  off is the game as it shipped).
 - **Camera.** The right-stick camera eases back when you let go, with an
   option to hold its view, an option to keep the follow camera out of walls,
   and the Xbox's graffiti camera cuts on by default.
