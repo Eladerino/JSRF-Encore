@@ -4066,6 +4066,10 @@ void sub_001C3E14(void)
     g_eax = 0; g_esp += 4 + 8;
 }
 /* XInputSetState(h, feedback) */
+/* The Controller page's RUMBLE row (nv2a_dk_menu.c). Weak, so a build
+ * without that menu keeps the game's rumble. */
+__attribute__((weak)) int nv_window_pref_rumble(void);
+__attribute__((weak)) int nv_window_pref_rumble(void) { return 1; }
 void sub_001C3E85(void)
 {
     uint32_t fb = GARG(2); uint8_t *m = (uint8_t *)g_xbox_mem_offset;
@@ -4073,6 +4077,9 @@ void sub_001C3E85(void)
         uint32_t ev = *(uint32_t *)(m + fb + 4);
         *(uint32_t *)(m + fb) = 0;                    /* Header.dwStatus = ERROR_SUCCESS */
         XBOX_VIBRATION v = { *(uint16_t *)(m + fb + 0x42), *(uint16_t *)(m + fb + 0x44) };
+        /* Off still sends a zero rather than skipping the call: a motor
+         * already running when the row is turned off has to be told to stop. */
+        if (!nv_window_pref_rumble()) { v.wLeftMotorSpeed = 0; v.wRightMotorSpeed = 0; }
         { static uint32_t last_motors = 0xFFFFFFFFu; uint32_t motors = ((uint32_t)v.wLeftMotorSpeed << 16) | (uint32_t)v.wRightMotorSpeed;
           if (motors != last_motors) { last_motors = motors; fprintf(stderr, "[RUMBLE] left=%u right=%u\n", v.wLeftMotorSpeed, v.wRightMotorSpeed); } }
         xbox_InputSetState(GARG(1) & 3, &v);

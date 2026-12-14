@@ -127,7 +127,7 @@ from your own copy of the game.
   a vignette, anti-aliasing and sharpening, all off by default.
   Controller carries the right-stick camera (the camera eases back
   when released by default, and does not hold its view unless you
-  turn that on). Music plays a
+  turn that on) and a Rumble switch (on by default, as on the Xbox). Music plays a
   track, selects one of the game's whole DJ mixes for the next stream
   open, or plays your own tracks: `.ADX` files dropped in the
   `custom_tracks` folder beside the .nro are checked when the menu
