@@ -256,8 +256,11 @@ static void manual_sub_001A308E(void)
     g_esp += 4; return;                      /* ret */
 }
 
+static uint32_t s_manual_none[4096];      /* addresses with no manual function */
+
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
+    uint32_t *seen;
     /*
      * TODO: Add your overrides here. Examples:
      *
@@ -304,6 +307,18 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
             }
             fflush(stderr);
         }
+        /* Every indirect call that misses its site cache asks here first,
+         * and nearly every one is told no after two binary searches. The
+         * answer for an address cannot change once the environment above
+         * has been read, so a no is remembered: one word a slot, written
+         * and read whole, so threads need no lock (0 is no address).
+         * From JuMatt's 0.6.11, where it was 6% of the game's thread on
+         * Android; here the per-site cache (recomp_icall_resolve) already
+         * answers single-target sites, so only sites that call several
+         * targets come this way. */
+        seen = &s_manual_none[(xbox_va ^ (xbox_va >> 12)) & 4095u];
+        if (xbox_va && __atomic_load_n(seen, __ATOMIC_RELAXED) == xbox_va)
+            return (recomp_func_t)0;
         if (manual_on) {
             recomp_func_t f;
             if (xbox_va == 0x001A308Eu) return manual_sub_001A308E;
@@ -317,7 +332,7 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         }
     }
 
-    (void)xbox_va;
+    __atomic_store_n(seen, xbox_va, __ATOMIC_RELAXED);
     return (recomp_func_t)0;
 }
 
