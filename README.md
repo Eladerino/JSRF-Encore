@@ -123,7 +123,9 @@ from your own copy of the game.
   restarts unless marked session-only. Display carries just the frame
   settings (render scale, the frame rate cap, the counters). Graphics
   carries the picture (the widescreen setting, anisotropic
-  filtering) and a post-processing section: a CRT filter,
+  filtering, and Smooth Cut-out Edges, off by default, which removes
+  the dark outline leaves and fences get above 1x) and a
+  post-processing section: a CRT filter,
   a vignette, anti-aliasing and sharpening, all off by default.
   Controller carries the right-stick camera (the camera eases back
   when released by default, and does not hold its view unless you
