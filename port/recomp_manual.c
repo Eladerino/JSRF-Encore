@@ -1996,6 +1996,104 @@ int xbox_now_playing_poll(char *artist, size_t an,
     return 1;
 }
 
+/* ---- area names: the entry banner's state --------------------------
+ * The stage the game loaded (stage_note) named for the player, once per
+ * entry into play: the flow step below publishes it when the flow
+ * reaches an in-play state, so the name shows as you arrive rather
+ * than over the loading screen. Stage 10 also loads behind the title,
+ * which is why the title mission never announces, and why leaving it
+ * re-arms the banner for whatever loads next. Stage numbers whose
+ * area is not known (08, a cutscene's set) publish nothing. The
+ * names are the game's own place names; 50 to 52 were placed from
+ * the PAL disc's stage numbers and still want a look on this one.
+ * The toggle is the settings file's area_names key, seeded lazily
+ * the way np_enabled is; default on. */
+static const char *area_display_name(int n)
+{
+    switch (n) {
+    case 0:  return "Garage";
+    case 10: return "Shibuya Terminal";
+    case 11: return "Chuo Street";
+    case 12: return "Dogenzaka Hill";
+    case 13: return "Hikage Street";
+    case 20: return "Rokkaku-dai Heights";
+    case 21: return "Tokyo Underground Sewage Facility";
+    case 22: return "Kibogaoka Hill";
+    case 23: return "Bottom Point of the Sewage Facility";
+    case 24: return "Fortified Residential Zone";
+    case 30: return "99th Street";
+    case 31: return "Sky Dinosaurian Square";
+    case 32: return "Future Site of Rokkaku Expo Stadium";
+    case 33: return "Highway Zero";
+    case 34: return "Skyscraper District";
+    case 50: return "Showa Park";
+    case 51: return "Raden Park";
+    case 52: return "Tsuzura Park";
+    default: return NULL;
+    }
+}
+static char s_area_name[64];
+static volatile unsigned s_area_seq;
+static volatile int s_area_enabled = -1;   /* -1: not seeded yet */
+
+static int area_enabled(void)
+{
+    int v = __atomic_load_n(&s_area_enabled, __ATOMIC_ACQUIRE);
+    const char *sf;
+    FILE *f;
+    char line[256];
+    if (v >= 0) return v;
+    v = 1;
+    sf = getenv("JSRF_SETTINGS_FILE");
+    if (sf && *sf && (f = fopen(sf, "r")) != NULL) {
+        while (fgets(line, sizeof line, f))
+            if (!strncmp(line, "area_names=", 11)) {
+                v = atoi(line + 11) != 0;
+                break;
+            }
+        fclose(f);
+    }
+    __atomic_store_n(&s_area_enabled, v, __ATOMIC_RELEASE);
+    return v;
+}
+
+void xbox_area_names_enable(int on)
+{
+    __atomic_store_n(&s_area_enabled, on ? 1 : 0, __ATOMIC_RELEASE);
+}
+
+/* Called from the flow step every frame the flow object is live. */
+static void area_banner_step(uint32_t flow, double state_at, double now)
+{
+    static int s_announced = -1;
+    uint8_t *m = (uint8_t *)g_xbox_mem_offset;
+    uint32_t state = *(uint32_t *)(m + flow + 0x5Cu);
+    uint32_t mission = *(uint32_t *)(m + flow + 0x58u);
+    const char *name;
+    if (mission == 0x5Au) { s_announced = -1; return; }
+    if (state != 15u && state != 31u) return;
+    /* Half a second into play: past the fade from the loading screen. */
+    if (now - state_at < 0.5 || s_stage == s_announced) return;
+    s_announced = s_stage;
+    name = area_display_name(s_stage);
+    if (!name || !area_enabled()) return;
+    snprintf(s_area_name, sizeof s_area_name, "%s", name);
+    __atomic_add_fetch(&s_area_seq, 1u, __ATOMIC_RELEASE);
+    fprintf(stderr, "[AREA] t=%.1f banner: %s\n", now, name);
+}
+
+/* The front-end's poll, shaped like xbox_now_playing_poll: 1 and the
+ * name while banners are on and one has been published, with the
+ * publish count in *seq_out so a new entry can be told apart. */
+int xbox_area_banner_poll(char *name, size_t n, unsigned *seq_out)
+{
+    unsigned s = __atomic_load_n(&s_area_seq, __ATOMIC_ACQUIRE);
+    if (seq_out) *seq_out = s;
+    if (!s || !area_enabled()) return 0;
+    if (name && n) snprintf(name, n, "%s", s_area_name);
+    return 1;
+}
+
 int recomp_cheat_infinite_cans_state(void)
 {
     return __atomic_load_n(&s_menu_infinite_cans, __ATOMIC_ACQUIRE);
@@ -2857,6 +2955,8 @@ void sub_00051FC0(void)
         /* An area's soundtrack assignment, on entry, under the same
          * gate -- after the picks, whose precedence it checks. */
         music_district_step(flow, map_state_at, now);
+        /* The area name banner, from the same in-play gate. */
+        area_banner_step(flow, map_state_at, now);
         /* JSRF_GMVAR_SET="t:idx=val[,idx=val...]" (test only): write game
          * manager variables (+0x7868 + 4*idx) once, at t seconds. */
         { static int gs = -1; static double gt; static char spec[256];

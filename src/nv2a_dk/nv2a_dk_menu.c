@@ -60,6 +60,8 @@ extern int  recomp_district_music_get(uint32_t mission, uint32_t *id_out, char *
 extern void recomp_district_music_set(uint32_t mission, int kind, uint32_t id, const char *leaf);
 extern void xbox_now_playing_enable(int on);
 extern int  xbox_now_playing_poll(char *artist, size_t an, char *title, size_t tn, unsigned *seq_out);
+extern void xbox_area_names_enable(int on);
+extern int  xbox_area_banner_poll(char *name, size_t n, unsigned *seq_out);
 extern const char *recomp_version(void);
 extern int  nv2a_widescreen(void);
 extern void nv2a_set_widescreen(int on);
@@ -703,6 +705,12 @@ static int  aniso_get(intptr_t a)
 }
 static void aniso_set(intptr_t a, int i)
 { (void)a; s_aniso_choice = i; setenv("RECOMP_DK_ANISO", k_aniso_values[i], 1); options_set("RECOMP_DK_ANISO", k_aniso_values[i]); }
+/* The area name banner (port/recomp_manual.c publishes the name as
+ * play starts in a new area); the settings file's area_names key is
+ * the store, and the setter pushes the live value as np_set does. */
+static int  area_get(intptr_t a) { (void)a; return cfg_get("area_names", 1); }
+static void area_set(intptr_t a, int on)
+{ (void)a; on = !!on; cfg_set("area_names", on); xbox_area_names_enable(on); }
 static const DkRow k_graphics_rows[] = {
     SECTION("PICTURE"),
     CHECK("WIDESCREEN", "Fill the whole screen with the game's 4:3 picture, stretched to fit. Off shows the picture at its own shape, with black bars at the sides. Applies at once; kept in the settings file and options.txt.", wide_get, wide_set),
@@ -712,6 +720,8 @@ static const DkRow k_graphics_rows[] = {
     CHOICE("VIGNETTE", "The picture's corners and edges fall off into shadow, as a tube's light does; the middle is untouched. Stronger towards MAX. Applies at once; kept in options.txt.", postvig_get, postvig_set, k_post_choices),
     CHOICE("ANTI-ALIASING", "Smooths the jagged edges where shapes meet in the picture: edges are found and filtered along their run, while flat areas and fine detail are left alone. Applies at once; kept in options.txt.", postaa_get, postaa_set, k_post_aa_choices),
     CHOICE("SHARPEN", "Adds edge definition back to the picture, sharpening detail against a softened copy of itself; the dose is stronger towards HIGH. Applies at once; kept in options.txt.", postsharp_get, postsharp_set, k_post_sharp_choices),
+    SECTION("HUD"),
+    CHECK("SHOW AREA NAMES", "Name the area for a few seconds, at the top of the screen, as play starts in it: Shibuya Terminal, 99th Street and the rest. Off is the game as it shipped, with no name shown. Applies at once; kept in the settings file.", area_get, area_set),
 };
 
 /* Controller */
@@ -1956,6 +1966,7 @@ static void reset_apply(void)
     postvig_set(0, 0);
     postaa_set(0, 0);
     postsharp_set(0, 0);
+    area_set(0, 1);          /* area names on */
     /* Controller */
     rcam_set_mode(1);       /* CAMERA */
     rcam_set_ease(0);
@@ -2151,6 +2162,13 @@ unsigned dk_menu_nowplaying_poll(char *artist, size_t an,
 {
     unsigned s = 0;
     if (!xbox_now_playing_poll(artist, an, title, tn, &s)) return 0;
+    return s;
+}
+
+unsigned dk_menu_area_poll(char *name, size_t n)
+{
+    unsigned s = 0;
+    if (!xbox_area_banner_poll(name, n, &s)) return 0;
     return s;
 }
 
