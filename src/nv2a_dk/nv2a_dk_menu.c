@@ -310,19 +310,25 @@ int nv_window_pref_nintendo_layout(void)
 /* Rumble on/off. XInputSetState (port/recomp_manual.c) asks for this on
  * every call and sends the motors zero while it is off: the game refreshes
  * its vibration continuously, so a change lands at the next call and a
- * rumble in progress stops then too. Default on, the game's behaviour. */
+ * rumble in progress stops then too. Default on, the game's behaviour.
+ * The game thread reads it and the menu writes it on the renderer thread,
+ * so it crosses as an atomic, like the menu's other cross-thread state. */
 static volatile int s_rumble = -1;
 
 int nv_window_pref_rumble(void)
 {
-    if (s_rumble < 0) s_rumble = cfg_get("rumble", 1) != 0;
-    return s_rumble;
+    int v = __atomic_load_n(&s_rumble, __ATOMIC_ACQUIRE);
+    if (v < 0) {
+        v = cfg_get("rumble", 1) != 0;
+        __atomic_store_n(&s_rumble, v, __ATOMIC_RELEASE);
+    }
+    return v;
 }
 
 static void rumble_set_pref(int on)
 {
-    s_rumble = on ? 1 : 0;
-    cfg_set("rumble", s_rumble);
+    __atomic_store_n(&s_rumble, on ? 1 : 0, __ATOMIC_RELEASE);
+    cfg_set("rumble", on ? 1 : 0);
 }
 
 static void rcam_set_mode(int mode)
