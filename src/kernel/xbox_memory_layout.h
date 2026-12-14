@@ -197,6 +197,15 @@ uint32_t xbox_ContiguousBlockSerial(uint32_t xbox_va);
 /* Wake the NV2A acknowledgement thread now (D3D KickOff). */
 void xbox_nv2a_kick(void);
 void xbox_nv2a_hurry(int on);
+/* 1: KickOff hands the pushbuffer over without waiting, and D3D's fence
+ * waits sleep (RECOMP_NV2A_ASYNC; see xbox_memory_layout.c). */
+int xbox_nv2a_async(void);
+/* Wait, asleep and without the guest lock, until the fence at sem has
+ * reached t (now: the last one handed out), or the GPU side has written no
+ * fence for a while. */
+void xbox_nv2a_fence_wait(const uint32_t *sem, uint32_t now, uint32_t t);
+/* A word the title reads the GPU's progress from was just written. */
+void xbox_nv2a_fence_written(void);
 /* Completes a pending vblank acknowledgement now; for the renderer's frame
  * pacing, which sleeps on the thread that normally does it. */
 void xbox_nv2a_vblank_service(void);

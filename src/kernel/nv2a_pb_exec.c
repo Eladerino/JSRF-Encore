@@ -35,6 +35,9 @@
 #include "../d3d/d3d8_swizzle.h"
 #include "nv2a_gl.h"
 
+/* Wakes a title asleep in D3D's fence wait (xbox_memory_layout.c). */
+void xbox_nv2a_fence_written(void);
+
 extern ptrdiff_t xbox_GetMemoryOffset(void);
 extern void xbox_FramebufferWindowSet(uint32_t fb_va, uint32_t pitch);
 extern void xbox_FramebufferWindowStart(void);
@@ -1577,8 +1580,13 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                     fprintf(stderr, "  [SEM] semaphore DMA handle 0x%08X -> physical base 0x%08X%s\n",
                             s_sem_handle, s_sem_base, ok ? "" : " (RAMHT lookup failed, assuming 0)"); fflush(stderr); }
                 va = dma_resolve(s_sem_base + s_sem_offset);
-                if (va >= 0x1000u && va + 4 <= 0xFFFFFFFCu)
-                    *(volatile uint32_t *)((uint8_t *)xbox_GetMemoryOffset() + va) = param;
+                if (va >= 0x1000u && va + 4 <= 0xFFFFFFFCu) {
+                    /* Released: what the draws before it read is read by now,
+                     * and a title asleep on it is woken (xbox_nv2a_fence_wait). */
+                    __atomic_store_n((uint32_t *)((uint8_t *)xbox_GetMemoryOffset() + va), param,
+                                     __ATOMIC_RELEASE);
+                    xbox_nv2a_fence_written();
+                }
                 /* JSRF_FENCE_LOG (port/recomp_manual.c) reads these. */
                 { extern uint32_t g_pb_cmd_va;
                   g_pb_fence_word = va; g_pb_fence_val = param; g_pb_fence_at = g_pb_cmd_va;

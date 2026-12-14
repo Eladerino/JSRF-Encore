@@ -719,6 +719,128 @@ static void fence_mirrors_tick(void)
 
 static int s_nv2a_trace = 0;
 
+/*
+ * The title and the GPU without the handshake (RECOMP_NV2A_ASYNC=1).
+ *
+ * Adapted from JuMatt's 0.6.11 (b3184f9). There, KickOff waited for the
+ * flush bit, which the drawing thread cleared at the top of its loop, so
+ * the game and the renderer took turns. This port solved the same thing
+ * earlier another way: the flush-ack thread clears the bit during KickOff
+ * (fast_gpu, RECOMP_NV2A_FLUSH_ACK) and the walk reads a copy of the ring,
+ * so GET can move as soon as the copy is taken. What is left of the
+ * handshake is a wake-up and a spin per kick on three cores, and that is
+ * what this removes: KickOff and the flush alone skip the bit entirely
+ * (port/recomp_manual.c).
+ *
+ * Safe only where the copy is taken, because with nothing holding the
+ * title at KickOff it can come round the ring onto words the walk has
+ * not read yet; the copy is what makes an early GET harmless. So this is
+ * on only with the flush-ack thread and the pushbuffer walk on. Off by
+ * default until it has been flown.
+ */
+int xbox_nv2a_async(void)
+{
+#if defined(_WIN32)
+    return 0;
+#else
+    static int on = -1;
+    if (on < 0) {
+        const char *e;
+        if (s_flush_ack < 0) return 0;      /* ack thread not started yet: wait as before */
+        e = getenv("RECOMP_NV2A_ASYNC");
+        on = e && atoi(e) > 0 && s_flush_ack > 0 && s_nv2a_trace;
+        if (e && atoi(e) > 0)
+            fprintf(stderr, "  [NV2A] KickOff without the flush handshake, fence waits asleep: %s\n",
+                    on ? "on" : "off (needs fast_gpu and the pushbuffer walk)");
+    }
+    return on;
+#endif
+}
+
+/*
+ * D3D's fence wait, asleep (with RECOMP_NV2A_ASYNC).
+ *
+ * sub_00191440 waits for the fence word to reach a number. Short of it, it
+ * either spins on the word with the guest lock held, or asks for software
+ * method 5 and sleeps until its interrupt comes. The guest-cost census puts
+ * that function at about a quarter of the game thread's executed code on
+ * the 99th Street patrol: nearly all of it is the spin. A spinning thread
+ * holds a core the walk and the queue could use (the title gets three) and
+ * holds the guest lock the sound threads need.
+ *
+ * So the wait is done here first: asleep, the guest lock given up as a
+ * kernel wait gives it up, woken whenever the walk or the queue thread
+ * writes a progress word (xbox_nv2a_fence_written). D3D's own wait then
+ * finds the fence passed and returns.
+ *
+ * JuMatt's version gives up when GET reaches PUT, meaning the GPU has
+ * nothing left to run. Here GET moves when the ring is copied, well before
+ * it is drawn, so that test would give up early. This one gives up when no
+ * progress word has been written for FENCE_QUIET_MS while the fence is
+ * still ahead: the fence is not coming soon, and D3D does what it does
+ * today. Each sleep is a millisecond at most, so a lost wake-up costs one.
+ */
+#if !defined(_WIN32)
+#include <pthread.h>
+#define FENCE_QUIET_MS 2
+static pthread_mutex_t s_fence_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  s_fence_cv = PTHREAD_COND_INITIALIZER;
+static int s_fence_waiting;
+static unsigned long s_fence_written;
+static unsigned long s_fence_waits, s_fence_gave_up;
+
+void xbox_nv2a_fence_written(void)
+{
+    __atomic_fetch_add(&s_fence_written, 1, __ATOMIC_RELAXED);
+    /* The word is stored before this reads s_fence_waiting, and a waiter
+     * says it waits before it reads the word: with a full barrier on each
+     * side, one of the two sees the other. */
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (!__atomic_load_n(&s_fence_waiting, __ATOMIC_RELAXED)) return;
+    pthread_mutex_lock(&s_fence_mu);
+    pthread_cond_broadcast(&s_fence_cv);
+    pthread_mutex_unlock(&s_fence_mu);
+}
+
+void xbox_nv2a_fence_wait(const uint32_t *sem, uint32_t now, uint32_t t)
+{
+    extern int  xbox_guest_lock_drop(void);
+    extern void xbox_guest_lock_retake(int held);
+    int held, quiet = 0;
+    /* As D3D compares them: how far behind `now` each is. */
+#define FENCE_AHEAD() (now - t < now - __atomic_load_n(sem, __ATOMIC_ACQUIRE))
+    if (!FENCE_AHEAD()) return;
+    held = xbox_guest_lock_drop();
+    pthread_mutex_lock(&s_fence_mu);
+    s_fence_waits++;
+    __atomic_fetch_add(&s_fence_waiting, 1, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    while (FENCE_AHEAD()) {
+        struct timespec ts;
+        unsigned long seen = __atomic_load_n(&s_fence_written, __ATOMIC_RELAXED);
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_nsec += 1000000L;
+        if (ts.tv_nsec >= 1000000000L) { ts.tv_nsec -= 1000000000L; ts.tv_sec++; }
+        pthread_cond_timedwait(&s_fence_cv, &s_fence_mu, &ts);
+        if (__atomic_load_n(&s_fence_written, __ATOMIC_RELAXED) != seen) quiet = 0;
+        else if (++quiet >= FENCE_QUIET_MS) {
+            if (FENCE_AHEAD()) s_fence_gave_up++;
+            break;
+        }
+    }
+    __atomic_fetch_sub(&s_fence_waiting, 1, __ATOMIC_RELAXED);
+    if ((s_fence_waits & (s_fence_waits - 1)) == 0 && s_fence_waits >= 1024)
+        fprintf(stderr, "  [NV2A] the title slept on the GPU %lu times so far (%lu left to D3D)\n",
+                s_fence_waits, s_fence_gave_up);
+    pthread_mutex_unlock(&s_fence_mu);
+    xbox_guest_lock_retake(held);
+#undef FENCE_AHEAD
+}
+#else
+void xbox_nv2a_fence_written(void) { }
+void xbox_nv2a_fence_wait(const uint32_t *sem, uint32_t now, uint32_t t) { (void)sem; (void)now; (void)t; }
+#endif
+
 /* The display framebuffer, as reported by AvSetDisplayMode. Checksummed once a
  * second so a run can answer the only question that matters before building a
  * presenter: is the guest putting pixels anywhere at all, and do they change
