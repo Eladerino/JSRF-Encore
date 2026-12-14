@@ -295,6 +295,11 @@ write_default_options() {
         "# page's SMOOTH CUT-OUT EDGES row. Read at start." \
         "RECOMP_DK_DXT_FIX=0" \
         "" \
+        "# HUD style (experimental): 0 = CLASSIC, the game's own; 1 = REMADE," \
+        "# the health bar, cans and speed meter redrawn sharp at the" \
+        "# screen's edges. The Graphics page's HUD STYLE row." \
+        "RECOMP_DK_HUD=0" \
+        "" \
         "# Frame rate cap: 60 as on the Xbox. 0 removes the cap (testing only)." \
         "fps=60" \
         "" \

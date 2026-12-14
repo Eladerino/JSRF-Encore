@@ -3221,6 +3221,7 @@ static int      s_pace_interval = -1;  /* swap interval the divider last set; -1
 /* Quick start (port/recomp_manual.c); weak so a build without it links. */
 __attribute__((weak)) void recomp_boot_scene_seen(void);
 __attribute__((weak)) void recomp_boot_scene_seen(void) {}
+static void hud_frame_end(void);        /* the Remade HUD, below */
 
 static uint64_t pace_now_ns(void)
 {
@@ -4056,6 +4057,7 @@ static void present(int show_loading)
     data_clean();
     dkQueueSubmitCommands(s_queue, list);
     dkQueuePresentImage(s_queue, s_swap, slot);
+    hud_frame_end();
     s_frames++;
     if (s_frames == 1 || s_frames == 60) {
         fprintf(stderr, "  [DK] frame %u presented\n", s_frames);
@@ -5442,6 +5444,128 @@ static int wide_squeeze_draw(const Nv2aRawBatch *b)
     return 1;
 }
 
+/* ---- the Remade HUD: the original's pieces left out ----------------------
+ * With HUD: REMADE the game's own health bar, cans and speed meter are not
+ * drawn and nv2a_dk_menu_imgui.cpp draws its own (dk_hudkit.c) in their
+ * place. No US address for the game's HUD nodes is known, so the pieces
+ * are told by what reaches the renderer: 2D through the pass-through
+ * program at 640x480, in play, untextured or sampling a 256x256 DXT3
+ * sheet (the HUD's own texture, nv2a_gl.c's wide_hud_sheet), wholly in
+ * the top right (the health bar and cans, as on the console's screen) or
+ * the bottom right (the speed meter). Everything else the game draws in
+ * 2D, the score, combos, tags, timer and messages, stays its own.
+ *
+ * A piece being drawn is also the signal that the game shows it, so the
+ * remade one appears and hides with it. The health bar is drawn as quads
+ * sharing one left edge, the longest the whole bar and the shortest the
+ * health left; their right edges give the fraction (from ReJet's notes on
+ * the PAL HUD, unconfirmed on the US disc). RECOMP_DK_HUD_LOG=1 logs the
+ * 2D draws in play once a second to check or correct these rules. */
+extern int xbox_hud_in_play(void) __attribute__((weak));
+__attribute__((weak)) void xbox_hud_values(int *cans, int *boosting, float *speed);
+__attribute__((weak)) void xbox_hud_values(int *cans, int *boosting, float *speed)
+{
+    *cans = 0; *boosting = 0; *speed = 0;
+}
+static int s_hud_remade = -1;
+static uint32_t s_hud_bits;             /* this frame: 1 health, 2 cans, 4 speed */
+static float s_hud_left, s_hud_right[4];
+static int s_hud_nright;
+static float s_hud_health = 1.0f;
+
+int dk_hud_remade(void)
+{
+    if (s_hud_remade < 0) {
+        const char *e = getenv("RECOMP_DK_HUD");
+        s_hud_remade = e && *e == '1';
+    }
+    return s_hud_remade;
+}
+void dk_hud_set_remade(int on) { s_hud_remade = on != 0; }
+
+/* Read by the overlay while the frame is presented, after its draws. */
+uint32_t dk_hud_frame(float *health)
+{
+    if (s_hud_bits & 1u) {
+        float lo = 1e30f, mid = 1e30f, hi = -1e30f, w;
+        int i;
+        for (i = 0; i < s_hud_nright; i++) {
+            if (s_hud_right[i] > hi) hi = s_hud_right[i];
+            if (s_hud_right[i] < lo) lo = s_hud_right[i];
+        }
+        for (i = 0; i < s_hud_nright; i++)
+            if (s_hud_right[i] > lo + 0.5f && s_hud_right[i] < hi - 0.5f && s_hud_right[i] < mid)
+                mid = s_hud_right[i];
+        /* Three lengths: bar, this character's maximum, health left. Two:
+         * health is at its maximum. */
+        w = (mid < 1e29f ? mid : hi) - s_hud_left;
+        s_hud_health = mid < 1e29f && w > 1.0f ? (lo - s_hud_left) / w : 1.0f;
+        if (s_hud_health < 0) s_hud_health = 0;
+        if (s_hud_health > 1) s_hud_health = 1;
+    }
+    *health = s_hud_health;
+    return s_hud_bits;
+}
+
+static void hud_frame_end(void)
+{
+    s_hud_bits = 0;
+    s_hud_nright = 0;
+}
+
+static int hud_log_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("RECOMP_DK_HUD_LOG"); on = e && *e == '1'; }
+    return on;
+}
+
+/* 1 when the draw is one of the original pieces the Remade HUD replaces. */
+static int hud_skip_draw(const Nv2aRawBatch *b)
+{
+    const uint32_t *r = b->regs;
+    uint32_t base = 0x1B00u / 4, fmt = r[base + 1], v, n = b->vertex_count, bit = 0;
+    uint32_t color = (fmt >> 8) & 0xFF, tw = 1u << ((fmt >> 20) & 0xF), th = 1u << ((fmt >> 24) & 0xF);
+    int texed = (r[base + 3] & 0x40000000u) && b->tex_va[0];
+    float lo = 1e30f, hi = -1e30f, ylo = 1e30f, yhi = -1e30f, xy[2];
+    int logging = hud_log_on() && s_frames % 60 == 0;
+
+    if ((!dk_hud_remade() && !logging) || !xbox_hud_in_play || !xbox_hud_in_play())
+        return 0;
+    if (b->xform != 2 || s_prog_inputs != 0x1F9Bu || !(b->attr_present & 1u))
+        return 0;
+    if ((r[0x200 / 4] >> 16) != 640 || (r[0x204 / 4] >> 16) != 480 || !n || n > 64)
+        return 0;
+    for (v = 0; v < n; v++) {
+        if (!wide_attr0_xy(b, v, xy))
+            return 0;
+        if (xy[0] < lo) lo = xy[0];
+        if (xy[0] > hi) hi = xy[0];
+        if (xy[1] < ylo) ylo = xy[1];
+        if (xy[1] > yhi) yhi = xy[1];
+    }
+    if (logging)
+        fprintf(stderr, "[HUD] frame %u: 2D x %.1f..%.1f y %.1f..%.1f, %u vertices, %s %ux%u format %02X\n",
+                s_frames, lo, hi, ylo, yhi, n, texed ? "texture" : "no texture", tw, th, color);
+    if (!dk_hud_remade())
+        return 0;
+    if (texed && (color != 0x0E || tw != 256 || th != 256 || surf_find(b->tex_va[0])))
+        return 0;
+    if (lo >= 320.0f && yhi <= 120.0f) {
+        if (hi - lo >= 100.0f && yhi - ylo <= 24.0f) {
+            bit = 1;
+            if (!(s_hud_bits & 1u) || lo < s_hud_left) s_hud_left = lo;
+            if (s_hud_nright < 4) s_hud_right[s_hud_nright++] = hi;
+        } else {
+            bit = 2;
+        }
+    } else if (lo >= 400.0f && ylo >= 360.0f) {
+        bit = 4;
+    }
+    s_hud_bits |= bit;
+    return bit != 0;
+}
+
 static void dk_draw_raw_body(const Nv2aRawBatch *b)
 {
     const uint32_t *r = b->regs;
@@ -5466,7 +5590,7 @@ static void dk_draw_raw_body(const Nv2aRawBatch *b)
     if (!s)
         return;
     s_last = s;
-    if (s_nodraw) {
+    if (s_nodraw || hud_skip_draw(b)) {
         s_draws_skipped++;
         return;
     }

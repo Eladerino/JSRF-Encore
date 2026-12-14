@@ -2063,6 +2063,13 @@ void xbox_area_names_enable(int on)
 }
 
 /* Called from the flow step every frame the flow object is live. */
+/* The Remade HUD (nv2a_dk_menu_imgui.cpp) shows only in play, as the
+ * original does; the renderer narrows that to the frames where the
+ * original's own pieces were drawn. */
+static int s_hud_in_play;
+int xbox_hud_in_play(void);
+int xbox_hud_in_play(void) { return __atomic_load_n(&s_hud_in_play, __ATOMIC_RELAXED); }
+
 static void area_banner_step(uint32_t flow, double state_at, double now)
 {
     static int s_announced = -1;
@@ -2070,6 +2077,8 @@ static void area_banner_step(uint32_t flow, double state_at, double now)
     uint32_t state = *(uint32_t *)(m + flow + 0x5Cu);
     uint32_t mission = *(uint32_t *)(m + flow + 0x58u);
     const char *name;
+    __atomic_store_n(&s_hud_in_play, mission != 0x5Au && (state == 15u || state == 31u)
+                     && now - state_at >= 0.5, __ATOMIC_RELAXED);
     if (mission == 0x5Au) { s_announced = -1; return; }
     if (state != 15u && state != 31u) return;
     /* Half a second into play: past the fade from the loading screen. */
@@ -2191,6 +2200,51 @@ extern uint32_t nv2a_gl_flips(void);
 static unsigned s_boost_frames;
 unsigned xbox_boost_frames(void);
 unsigned xbox_boost_frames(void) { return s_boost_frames; }
+/* What the Remade HUD reads from the character every frame: the cans
+ * (+0xFA0), whether a boost is running (the boost timer, +0xE60) and the
+ * speed. No US address for the speed meter's own value is known, so speed
+ * is measured from the position (+0xCA4) and shown against the fastest
+ * seen while boosting, the speed at which the original's meter is full. */
+static int s_hud_cans, s_hud_boosting;
+static uint32_t s_hud_speed_bits;
+void xbox_hud_values(int *cans, int *boosting, float *speed);
+void xbox_hud_values(int *cans, int *boosting, float *speed)
+{
+    uint32_t bits = __atomic_load_n(&s_hud_speed_bits, __ATOMIC_RELAXED);
+    *cans = __atomic_load_n(&s_hud_cans, __ATOMIC_RELAXED);
+    *boosting = __atomic_load_n(&s_hud_boosting, __ATOMIC_RELAXED);
+    memcpy(speed, &bits, sizeof *speed);
+}
+static void hud_values_step(const uint8_t *ch, int boosting)
+{
+    static float last[3], peak, shown;
+    static double last_t;
+    static int have;
+    const float *chf = (const float *)ch;
+    double now = pad_now();
+    float v = 0, f;
+    uint32_t bits;
+    if (have && now > last_t) {
+        float dx = chf[0xCA4 / 4] - last[0], dy = chf[0xCA8 / 4] - last[1];
+        float dz = chf[0xCAC / 4] - last[2];
+        v = sqrtf(dx * dx + dy * dy + dz * dz) / (float)(now - last_t);
+        /* A respawn or a warp moves the player in one frame: not speed. */
+        if (v > 4.0f * (peak > 1.0f ? peak : 1.0f) && peak > 1.0f) v = shown * peak;
+        if (boosting && v > peak) peak = v;
+        if (!peak && v > 0) peak = v * 1.5f;     /* until the first boost */
+    }
+    last[0] = chf[0xCA4 / 4]; last[1] = chf[0xCA8 / 4]; last[2] = chf[0xCAC / 4];
+    last_t = now;
+    have = 1;
+    f = peak > 0 ? v / peak : 0;
+    if (f > 1) f = 1;
+    shown += (f - shown) * 0.25f;        /* the meter eases, it does not flicker */
+    memcpy(&bits, &shown, sizeof bits);
+    __atomic_store_n(&s_hud_speed_bits, bits, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_hud_cans, (int)((const uint32_t *)ch)[0xFA0 / 4], __ATOMIC_RELAXED);
+    __atomic_store_n(&s_hud_boosting, boosting, __ATOMIC_RELAXED);
+}
+
 static void test_hooks_step(uint8_t *ch)
 {
     static int cans_state = -1; static double cans_t; static int cans_n;
@@ -2218,6 +2272,7 @@ static void test_hooks_step(uint8_t *ch)
     }
     timer = cw[0xE60 / 4];
     if (timer) s_boost_frames++;
+    hud_values_step(ch, timer != 0);
     if (timer != last_timer && (timer == 0 || last_timer == 0)) {
         if (timer) { boosts++; t0 = pad_now(); flip0 = nv2a_gl_flips(); }
         if (timer)

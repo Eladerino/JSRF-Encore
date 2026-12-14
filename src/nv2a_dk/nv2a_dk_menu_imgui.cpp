@@ -38,6 +38,7 @@
 #include "nv2a_dk_menu.h"
 #include "nv2a_dk_menu_skin.h"
 #include "nv2a_dk_menu_state.h"
+#include "dk_hudkit.h"
 
 #if defined(XBOXRECOMP_DK_MENU)
 
@@ -1537,6 +1538,45 @@ static int area_pending(void)
     return s_areaui.active || (seq && seq != s_areaui.seen);
 }
 
+/* ---- the Remade HUD ------------------------------------------------------
+ * Drawn on the background list, under the banners, as one run of
+ * untextured triangles (the font atlas' white texel), so the whole HUD is
+ * a single draw command. The renderer has already left the original's
+ * pieces out; each remade piece shows only when its original was drawn. */
+static int hud_pending(void)
+{
+    float hp;
+    return dk_hud_remade() && dk_hud_frame(&hp) != 0;
+}
+
+static void hud_remade_draw(int fb_w, int fb_h)
+{
+    static HkVert verts[HK_MAX_VERTS];
+    HkBuf b = { verts, 0, HK_MAX_VERTS };
+    HkState s;
+    float hp, speed;
+    int cans, boosting, i;
+    uint32_t bits;
+    if (!dk_hud_remade() || !(bits = dk_hud_frame(&hp)))
+        return;
+    xbox_hud_values(&cans, &boosting, &speed);
+    memset(&s, 0, sizeof s);
+    s.show_health = (bits & 1u) != 0; s.health = hp;
+    s.show_cans = (bits & 2u) != 0;   s.cans = cans;
+    s.show_speed = (bits & 4u) != 0;  s.speed = boosting ? 1.0f : speed; s.boosting = boosting;
+    s.group = ',';
+    hk_draw(&b, &s, float(fb_w), float(fb_h));
+    if (!b.n)
+        return;
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    const ImVec2 uv = ImGui::GetIO().Fonts->TexUvWhitePixel;
+    dl->PrimReserve(b.n, b.n);
+    for (i = 0; i < b.n; i++) {
+        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx));
+        dl->PrimWriteVtx(ImVec2(b.v[i].x, b.v[i].y), uv, b.v[i].col);
+    }
+}
+
 static void area_banner_update(int fb_w, int fb_h, int draw)
 {
     char nbuf[64];
@@ -1636,6 +1676,7 @@ void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
     g_hold_r = buttons & DK_MENU_RIGHT ? g_hold_r + io.DeltaTime : 0.0f;
     feed_input(io, buttons);
     ImGui::NewFrame();
+    hud_remade_draw(fb_w, fb_h);
     build_menu(fb_w, fb_h);
     /* The banner's clock runs while the menu is open, but the menu's
      * own panel owns the top of the screen: advance, do not draw. */
@@ -1655,7 +1696,7 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
         unsigned seq = dk_menu_nowplaying_poll(abuf, sizeof abuf,
                                                tbuf, sizeof tbuf);
         if (!s_npui.active && (!seq || seq == s_npui.seen)
-         && !area_pending()) return;
+         && !area_pending() && !hud_pending()) return;
     }
     ImGuiIO &io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(fb_w), float(fb_h));
@@ -1673,6 +1714,7 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
         s_last_t = now;
     }
     ImGui::NewFrame();
+    hud_remade_draw(fb_w, fb_h);
     now_playing_update(fb_w, fb_h, 1);
     area_banner_update(fb_w, fb_h, 1);
     ImGui::Render();

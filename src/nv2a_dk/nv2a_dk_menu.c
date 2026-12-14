@@ -706,6 +706,15 @@ static void dxtfix_set(intptr_t a, int on)
     setenv("RECOMP_DK_DXT_FIX", on ? "1" : "0", 1);
     options_set_int("RECOMP_DK_DXT_FIX", on != 0);
 }
+static const char *k_hud_choices[] = { "CLASSIC", "REMADE" };
+static int  hudstyle_get(intptr_t a) { (void)a; return dk_hud_remade(); }
+static void hudstyle_set(intptr_t a, int i)
+{
+    (void)a;
+    dk_hud_set_remade(i);
+    setenv("RECOMP_DK_HUD", i ? "1" : "0", 1);
+    options_set_int("RECOMP_DK_HUD", i != 0);
+}
 static const char *k_aniso_choices[] = { "OFF", "2X", "4X", "8X", "16X" };
 static const char *k_aniso_values[]  = { "0", "2", "4", "8", "16" };
 /* The stored choice (RECOMP_DK_ANISO in options.txt, exported to the
@@ -747,6 +756,7 @@ static const DkRow k_graphics_rows[] = {
     CHOICE("ANTI-ALIASING", "Smooths the jagged edges where shapes meet in the picture: edges are found and filtered along their run, while flat areas and fine detail are left alone. Applies at once; kept in options.txt.", postaa_get, postaa_set, k_post_aa_choices),
     CHOICE("SHARPEN", "Adds edge definition back to the picture, sharpening detail against a softened copy of itself; the dose is stronger towards HIGH. Applies at once; kept in options.txt.", postsharp_get, postsharp_set, k_post_sharp_choices),
     SECTION("HUD"),
+    CHOICE("HUD STYLE (EXPERIMENTAL)", "CLASSIC is the game's own HUD. REMADE redraws the health bar, spray cans and speed meter in a new style that stays sharp at any resolution and sits at the screen's edges in widescreen. The score, combos, tags, timer and messages stay the game's for now. Still being tested on the console. Applies at once; kept in options.txt.", hudstyle_get, hudstyle_set, k_hud_choices),
     CHECK("SHOW AREA NAMES", "Name the area for a few seconds, at the top of the screen, as play starts in it: Shibuya Terminal, 99th Street and the rest. Off is the game as it shipped, with no name shown. Applies at once; kept in the settings file.", area_get, area_set),
 };
 
@@ -2000,6 +2010,7 @@ static void reset_apply(void)
     postaa_set(0, 0);
     postsharp_set(0, 0);
     area_set(0, 1);          /* area names on */
+    hudstyle_set(0, 0);      /* the game's own HUD */
     /* Controller */
     rcam_set_mode(1);       /* CAMERA */
     rcam_set_ease(0);

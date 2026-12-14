@@ -129,8 +129,11 @@ from your own copy of the game.
   which removes the dark outline leaves and fences get above 1x),
   a post-processing section (a CRT filter,
   a vignette, anti-aliasing and sharpening, all off by default) and
-  Show Area Names, a short banner naming each area as you start
-  skating in it (on by default; off is the game as it shipped).
+  a HUD section: Show Area Names, a short banner naming each area as
+  you start skating in it (on by default; off is the game as it
+  shipped), and HUD Style, Classic (the game's own, the default) or an
+  experimental Remade style that redraws the health bar, spray cans
+  and speed meter sharp at any resolution and at the screen's edges.
   Controller carries the right-stick camera (the camera eases back
   when released by default, and does not hold its view unless you
   turn that on), a Rumble switch (on by default, as on the Xbox) and

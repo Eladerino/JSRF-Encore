@@ -74,6 +74,13 @@ int  dk_menu_district_stage(const DkRow *r);
 void dk_menu_district_stage_step(const DkRow *r, int d);
 unsigned dk_menu_nowplaying_poll(char *artist, size_t an, char *title, size_t tn);
 unsigned dk_menu_area_poll(char *name, size_t n);
+/* The Remade HUD (nv2a_dk.c): whether it is on, which of the original's
+ * pieces the game drew this frame (1 health, 2 cans, 4 speed) with the
+ * health bar's fill, and the values read from the character. */
+int  dk_hud_remade(void);
+void dk_hud_set_remade(int on);
+uint32_t dk_hud_frame(float *health);
+void xbox_hud_values(int *cans, int *boosting, float *speed);
 int  dk_menu_modal_action(void);
 const char *dk_menu_modal_title(void);
 const char *dk_menu_modal_body(void);
