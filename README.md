@@ -123,8 +123,10 @@ from your own copy of the game.
   restarts unless marked session-only. Display carries just the frame
   settings (render scale, the frame rate cap, the counters). Graphics
   carries the picture (the widescreen setting, anisotropic
-  filtering) and a post-processing section: a CRT filter,
-  a vignette, anti-aliasing and sharpening, all off by default.
+  filtering), a post-processing section (a CRT filter,
+  a vignette, anti-aliasing and sharpening, all off by default) and
+  Show Area Names, a short banner naming each area as you start
+  skating in it (on by default; off is the game as it shipped).
   Controller carries the right-stick camera (the camera eases back
   when released by default, and does not hold its view unless you
   turn that on). Music plays a
