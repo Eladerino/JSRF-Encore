@@ -38,6 +38,7 @@
 #include "nv2a_dk_menu.h"
 #include "nv2a_dk_menu_skin.h"
 #include "nv2a_dk_menu_state.h"
+#include "dk_hudkit.h"
 
 #if defined(XBOXRECOMP_DK_MENU)
 
@@ -1538,6 +1539,69 @@ void dk_imgui_menu_warm(void)
     }
 }
 
+/* ---- The HUD styles --------------------------------------------------------
+ * HUD STYLE REFINED or REMADE: the pieces the port caught the game drawing
+ * this moment (port/recomp_manual.c, which also left the originals out),
+ * redrawn by dk_hudkit.c as one run of untextured triangles (the font
+ * atlas' white texel) on the background list, so the HUD costs one draw
+ * command and sits under any banner. Weak, so a build without the port's
+ * half links and draws nothing. */
+extern "C" {
+__attribute__((weak)) int xbox_hud_style(void);
+__attribute__((weak)) void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed);
+}
+
+static int hud_pending(void)
+{
+    int show[3] = { 0, 0, 0 }, cans, cap;
+    float hp, speed;
+    if (!xbox_hud_style || !xbox_hud_read || !xbox_hud_style())
+        return 0;
+    xbox_hud_read(show, &hp, &cans, &cap, &speed);
+    return show[0] || show[1] || show[2];
+}
+
+static void hud_style_draw(int fb_w, int fb_h, float dt)
+{
+    static HkVert verts[HK_MAX_VERTS];
+    /* A hit leaves the lost health white for a moment, then it drains:
+     * the trail holds for 0.35 s and falls at a full bar per 0.6 s. */
+    static float trail = 1.0f, hold;
+    HkBuf b = { verts, 0, HK_MAX_VERTS, 0 };
+    HkState s;
+    int show[3] = { 0, 0, 0 }, style, i;
+    if (!xbox_hud_style || !xbox_hud_read || !(style = xbox_hud_style()))
+        return;
+    memset(&s, 0, sizeof s);
+    xbox_hud_read(show, &s.health, &s.cans, &s.cans_cap, &s.speed);
+    if (s.health >= trail) {
+        trail = s.health;
+        hold = 0.35f;
+    } else if ((hold -= dt) < 0) {
+        trail -= dt / 0.6f;
+        if (trail < s.health) trail = s.health;
+    }
+    s.show_health = show[0]; s.health_trail = trail;
+    s.show_cans = show[1];
+    s.show_speed = show[2];
+    /* The meter sits at its top while a boost runs (ReJet's notes on the
+     * PAL game; to be confirmed on the US disc), so a full meter is the
+     * boost's colour. */
+    s.boosting = s.speed >= 0.999f;
+    s.group = ',';
+    if (style == 1) hk_draw_refined(&b, &s, float(fb_w), float(fb_h));
+    else            hk_draw(&b, &s, float(fb_w), float(fb_h));
+    if (!b.n)
+        return;
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    const ImVec2 uv = ImGui::GetIO().Fonts->TexUvWhitePixel;
+    dl->PrimReserve(b.n, b.n);
+    for (i = 0; i < b.n; i++) {
+        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx));
+        dl->PrimWriteVtx(ImVec2(b.v[i].x, b.v[i].y), uv, b.v[i].col);
+    }
+}
+
 void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
 {
     if (g_broken) return;
@@ -1565,6 +1629,7 @@ void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
     g_hold_r = buttons & DK_MENU_RIGHT ? g_hold_r + io.DeltaTime : 0.0f;
     feed_input(io, buttons);
     ImGui::NewFrame();
+    hud_style_draw(fb_w, fb_h, io.DeltaTime);
     build_menu(fb_w, fb_h);
     /* The banner's clock runs while the menu is open, but the menu's
      * own panel owns the top of the screen: advance, do not draw. */
@@ -1582,7 +1647,7 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
         char abuf[96], tbuf[192];
         unsigned seq = dk_menu_nowplaying_poll(abuf, sizeof abuf,
                                                tbuf, sizeof tbuf);
-        if (!s_npui.active && (!seq || seq == s_npui.seen)) return;
+        if (!s_npui.active && (!seq || seq == s_npui.seen) && !hud_pending()) return;
     }
     ImGuiIO &io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(fb_w), float(fb_h));
@@ -1600,6 +1665,7 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
         s_last_t = now;
     }
     ImGui::NewFrame();
+    hud_style_draw(fb_w, fb_h, io.DeltaTime);
     now_playing_update(fb_w, fb_h, 1);
     ImGui::Render();
     dk_imgui_render(ImGui::GetDrawData(), fb_w, fb_h);

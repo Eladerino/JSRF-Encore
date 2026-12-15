@@ -256,8 +256,14 @@ static void manual_sub_001A308E(void)
     g_esp += 4; return;                      /* ret */
 }
 
+static recomp_func_t hud_producer_hook(uint32_t va);   /* the HUD styles, at the end */
+
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
+    {
+        recomp_func_t h = hud_producer_hook(xbox_va);
+        if (h) return h;
+    }
     /*
      * TODO: Add your overrides here. Examples:
      *
@@ -6403,4 +6409,160 @@ void sub_0014C410(void)
     MEMWF(g_ecx + 4, g_xmm5.f[0]);                                           /* movss */
     MEMWF(g_ecx + 8, g_xmm6.f[0]);                                           /* movss */
     g_esp += 4; return;                                                    /* ret */
+}
+
+
+/* ---- The HUD styles: the game's own pieces, caught where they are drawn ----
+ * HUD STYLE REFINED or REMADE replaces the game's health bar, can count and
+ * speed meter with ones drawn by the overlay (src/nv2a_dk/dk_hudkit.c). Each
+ * piece is one of the HUD's display nodes, drawn by its own method (a
+ * thiscall with one argument, reached through the node's vtable), so the
+ * piece is caught at that method: its node is read for the values, the
+ * time is noted (the game is showing that piece now), and in a replacing
+ * style the method is skipped, so the original never reaches the renderer.
+ * Nothing is guessed from what lands on screen.
+ *
+ * The node fields are those ReJet's notes give for the PAL disc (docs/HUD.md
+ * there): health bar quads at +0x48/+0x60 (whole bar), +0xA8/+0xC0 (this
+ * character's maximum) and +0x108/+0x120 (health left), x in 640x480 space;
+ * cans held +0xB8 and the cap +0xD8; speed +0x1D0 over its maximum +0x1D4.
+ * They are expected to match on the US disc (the same game code) but that
+ * is not yet checked, and the US addresses of the three draw methods are
+ * not known here, so none is compiled in: RECOMP_DK_HUD_VA names them
+ * ("health=0x..,cans=0x..,speed=0x.."), and until it does no style replaces
+ * anything. RECOMP_DK_HUD_LOG=1 prints the fields once a second, to check
+ * them against what the game shows. */
+enum { HUD_HEALTH, HUD_CANS, HUD_SPEED, HUD_PIECES };
+static const char *const k_hud_piece[HUD_PIECES] = { "health", "cans", "speed" };
+static uint32_t s_hud_va[HUD_PIECES];
+static int s_hud_any = -1;          /* -1 until RECOMP_DK_HUD_VA is read */
+static int s_hud_style = -1;        /* 0 the game's own, 1 Refined, 2 Remade */
+static struct {
+    double seen;                    /* jsrf_now() when the game last drew it */
+    float f[6];
+    int32_t i[2];
+} s_hud[HUD_PIECES];
+
+int xbox_hud_style(void)
+{
+    if (s_hud_style < 0) {
+        const char *e = getenv("RECOMP_DK_HUD");
+        s_hud_style = e ? atoi(e) : 0;
+        if (s_hud_style < 0 || s_hud_style > 2) s_hud_style = 0;
+    }
+    return s_hud_style;
+}
+void xbox_hud_set_style(int style) { s_hud_style = style >= 0 && style <= 2 ? style : 0; }
+
+/* How many of the three pieces this build can catch; 0 means a style row
+ * in the menu has nothing to replace yet. */
+int xbox_hud_known(void)
+{
+    if (s_hud_any < 0) {
+        const char *e = getenv("RECOMP_DK_HUD_VA");
+        int i;
+        s_hud_any = 0;
+        while (e && *e) {
+            for (i = 0; i < HUD_PIECES; i++) {
+                size_t n = strlen(k_hud_piece[i]);
+                if (!strncmp(e, k_hud_piece[i], n) && e[n] == '=') {
+                    s_hud_va[i] = (uint32_t)strtoul(e + n + 1, NULL, 0);
+                    break;
+                }
+            }
+            e = strchr(e, ',');
+            if (e) e++;
+        }
+        for (i = 0; i < HUD_PIECES; i++)
+            if (s_hud_va[i]) {
+                s_hud_any++;
+                fprintf(stderr, "[HUD] %s drawn by %08X\n", k_hud_piece[i], s_hud_va[i]);
+            }
+    }
+    return s_hud_any;
+}
+
+static void hud_log(int piece)
+{
+    static double last[HUD_PIECES];
+    double now = s_hud[piece].seen;
+    if (now - last[piece] < 1.0)
+        return;
+    last[piece] = now;
+    fprintf(stderr, "[HUD] %s: f %.1f %.1f %.1f %.1f %.1f %.1f  i %d %d\n", k_hud_piece[piece],
+            s_hud[piece].f[0], s_hud[piece].f[1], s_hud[piece].f[2], s_hud[piece].f[3],
+            s_hud[piece].f[4], s_hud[piece].f[5], s_hud[piece].i[0], s_hud[piece].i[1]);
+}
+
+static void hud_caught(int piece)
+{
+    static int logging = -1;
+    uint32_t node = g_ecx;
+    if (logging < 0) { const char *e = getenv("RECOMP_DK_HUD_LOG"); logging = e && *e == '1'; }
+    switch (piece) {
+    case HUD_HEALTH:
+        s_hud[piece].f[0] = MEMF(node + 0x48);  s_hud[piece].f[1] = MEMF(node + 0x60);
+        s_hud[piece].f[2] = MEMF(node + 0xA8);  s_hud[piece].f[3] = MEMF(node + 0xC0);
+        s_hud[piece].f[4] = MEMF(node + 0x108); s_hud[piece].f[5] = MEMF(node + 0x120);
+        break;
+    case HUD_CANS:
+        s_hud[piece].i[0] = (int32_t)MEM32(node + 0xB8);
+        s_hud[piece].i[1] = (int32_t)MEM32(node + 0xD8);
+        break;
+    case HUD_SPEED:
+        s_hud[piece].f[0] = MEMF(node + 0x1D0);
+        s_hud[piece].f[1] = MEMF(node + 0x1D4);
+        break;
+    }
+    s_hud[piece].seen = jsrf_now();
+    if (logging)
+        hud_log(piece);
+    if (xbox_hud_style() != 0) {
+        g_esp += 8;                 /* ret 4: return address and the one argument */
+        return;
+    }
+    {
+        recomp_func_t f = recomp_lookup(s_hud_va[piece]);
+        if (f) f();
+        else g_esp += 8;
+    }
+}
+static void hud_hook_health(void) { hud_caught(HUD_HEALTH); }
+static void hud_hook_cans(void)   { hud_caught(HUD_CANS); }
+static void hud_hook_speed(void)  { hud_caught(HUD_SPEED); }
+
+static recomp_func_t hud_producer_hook(uint32_t va)
+{
+    if (s_hud_any < 0)
+        xbox_hud_known();
+    if (!s_hud_any)
+        return (recomp_func_t)0;
+    if (va == s_hud_va[HUD_HEALTH]) return hud_hook_health;
+    if (va == s_hud_va[HUD_CANS])   return hud_hook_cans;
+    if (va == s_hud_va[HUD_SPEED])  return hud_hook_speed;
+    return (recomp_func_t)0;
+}
+
+/* The overlay's view (nv2a_dk_menu_imgui.cpp), read once per presented
+ * frame. A piece counts as shown while its method ran in the last 0.1 s:
+ * the game's frame and the presented one are not in step, and a piece the
+ * game stops drawing (a cutscene, the map) drops out within a few frames. */
+void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed)
+{
+    double now = jsrf_now();
+    int i;
+    for (i = 0; i < HUD_PIECES; i++)
+        show[i] = s_hud_va[i] && s_hud[i].seen > 0 && now - s_hud[i].seen < 0.1;
+    {
+        float left = s_hud[HUD_HEALTH].f[0], most = s_hud[HUD_HEALTH].f[3];
+        float cur = s_hud[HUD_HEALTH].f[5];
+        *health = most - left > 1.0f ? (cur - left) / (most - left) : 1.0f;
+        if (*health < 0) *health = 0;
+        if (*health > 1) *health = 1;
+    }
+    *cans = s_hud[HUD_CANS].i[0] < 0 ? 0 : s_hud[HUD_CANS].i[0];
+    *cap = s_hud[HUD_CANS].i[1] < 0 ? 0 : s_hud[HUD_CANS].i[1];
+    *speed = s_hud[HUD_SPEED].f[1] > 0 ? s_hud[HUD_SPEED].f[0] / s_hud[HUD_SPEED].f[1] : 0;
+    if (*speed < 0) *speed = 0;
+    if (*speed > 1) *speed = 1;
 }

@@ -123,8 +123,13 @@ from your own copy of the game.
   restarts unless marked session-only. Display carries just the frame
   settings (render scale, the frame rate cap, the counters). Graphics
   carries the picture (the widescreen setting, anisotropic
-  filtering) and a post-processing section: a CRT filter,
-  a vignette, anti-aliasing and sharpening, all off by default.
+  filtering), a post-processing section (a CRT filter,
+  a vignette, anti-aliasing and sharpening, all off by default) and
+  an experimental HUD STYLE: Classic (the game's own, the default),
+  Refined (its health bar, cans and speed meter redrawn clean in the
+  same places) or Remade (a new layout). Both redrawn styles are drawn
+  by the port, not taken from the game, and only replace a piece once
+  the build knows where the US game draws it.
   Controller carries the right-stick camera (the camera eases back
   when released by default, and does not hold its view unless you
   turn that on). Music plays a
