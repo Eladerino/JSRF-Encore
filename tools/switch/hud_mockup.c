@@ -9,8 +9,8 @@
  *
  * Scenes: play (default: a combo running, a boost ready), boost (boosting,
  * low health just after a hit, few cans, every tag done), race (position,
- * laps and timer, a graffiti soul found), wired (only what the game feeds
- * the HUD today), specimen (the lettering and icons large).
+ * laps and timer, a graffiti soul found), wired (only what the port
+ * catches today), specimen (the lettering and icons large).
  * Writes a binary PPM; any image tool turns it into a PNG. */
 #include "dk_hudkit.h"
 
@@ -19,7 +19,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SS 3    /* 3x3 samples a pixel: enough to judge the edges' look */
+/* 3x3 samples a pixel by default: enough to judge the edges' look. The
+ * console draws the HUD with one sample a pixel (no MSAA on the present
+ * pass), so HUD_MOCKUP_SS=1 shows the edges as the game will. */
+static int SS = 3;
 
 static int W, H;
 static uint8_t *img;    /* W*SS x H*SS, RGB */
@@ -145,10 +148,10 @@ static void state_for(HkState *s, const char *scene)
         s->cans = 30;
         s->show_soul = 1; s->soul_no = 34;
     } else if (!strcmp(scene, "wired")) {
-        /* What PR #12 drives on the US build today; everything else stays
-         * the game's own until a logging run proves its values. */
+        /* What the port catches today (health, cans with their cap, speed);
+         * everything else stays the game's own until a logging run proves
+         * its values. */
         s->show_score = s->show_combo = s->show_tags = s->show_area = 0;
-        s->cans_cap = 0;
     }
 }
 
@@ -163,6 +166,10 @@ int main(int argc, char **argv)
     if (argc < 2) {
         fprintf(stderr, "usage: %s out.ppm [play|boost|race|wired|specimen|refined[-boost|-race|-wired]] [width height]\n", argv[0]);
         return 2;
+    }
+    if (getenv("HUD_MOCKUP_SS")) {
+        SS = atoi(getenv("HUD_MOCKUP_SS"));
+        if (SS < 1 || SS > 8) SS = 3;
     }
     W = argc > 4 ? atoi(argv[3]) : 1920;
     H = argc > 4 ? atoi(argv[4]) : 1080;

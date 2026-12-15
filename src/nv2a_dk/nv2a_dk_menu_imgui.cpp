@@ -1433,6 +1433,11 @@ static void np_upper(char *dst, size_t n, const char *src)
     dst[i] = 0;
 }
 
+/* Left edge of a redrawn HUD's top-right block this frame (0: none drawn).
+ * hud_style_draw sets it before the banner lays out, so the banner can
+ * stay clear of pieces that are not where the game's own bar was. */
+static float s_hud_top_x;
+
 static void now_playing_update(int fb_w, int fb_h, int draw)
 {
     char abuf[96], tbuf[192];
@@ -1459,6 +1464,13 @@ static void now_playing_update(int fb_w, int fb_h, int draw)
     float y0 = 0.0041667f * H;
     int two = s_npui.artist[0] != 0;
     float bh = (two ? 56.0f : 34.0f) * s;
+    /* A redrawn HUD puts its health bar higher, in the band this panel
+     * uses, and the panel (on the foreground list) would cover it: end
+     * the panel just short of that block instead. */
+    if (s_hud_top_x > 0.0f && x1 > s_hud_top_x - 8.0f * s) {
+        x1 = s_hud_top_x - 8.0f * s;
+        x0 = x1 - 0.29375f * W;
+    }
     float pad = 14.0f * s;
     float ink_t = 18.0f * s, ink_a = 11.0f * s;
     float speed = 230.0f * s;
@@ -1570,6 +1582,7 @@ static void hud_style_draw(int fb_w, int fb_h, float dt)
     HkBuf b = { verts, 0, HK_MAX_VERTS, 0 };
     HkState s;
     int show[3] = { 0, 0, 0 }, style, i;
+    s_hud_top_x = 0.0f;
     if (!xbox_hud_style || !xbox_hud_read || !(style = xbox_hud_style()))
         return;
     memset(&s, 0, sizeof s);
@@ -1593,6 +1606,15 @@ static void hud_style_draw(int fb_w, int fb_h, float dt)
     else            hk_draw(&b, &s, float(fb_w), float(fb_h));
     if (!b.n)
         return;
+    {
+        /* The banner's band is the top 1/12 of the frame. */
+        const float band = float(fb_h) / 12.0f;
+        float left = 0.0f;
+        for (i = 0; i < b.n; i++)
+            if (b.v[i].y < band && b.v[i].x > fb_w * 0.5f && (left == 0.0f || b.v[i].x < left))
+                left = b.v[i].x;
+        s_hud_top_x = left;
+    }
     ImDrawList *dl = ImGui::GetBackgroundDrawList();
     const ImVec2 uv = ImGui::GetIO().Fonts->TexUvWhitePixel;
     dl->PrimReserve(b.n, b.n);
