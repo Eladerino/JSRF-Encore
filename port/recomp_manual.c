@@ -6351,14 +6351,20 @@ static void jsrf_cam_counts(void)
  * (x, y, z each times 1/sqrt(x^2 + y^2 + z^2)). Approximating the other sites
  * as well broke geometry and shading in his tests, so only this one is.
  *
- * The body below is the generated one, statement for statement, but for that
- * instruction, which gives the Pentium III's result bit for bit on any host
- * (sse_p3.h, his table). RECOMP_SSE_P3=0: the exact value, as before.
- * (Ported from upstream JetSetRadioFuture-Unleashed 68032c2, v0.6.3. This
- * tree's generated code spells the registers bare -- eax/xmm0 and friends
- * are #defines in recomp_types.h, active only in generated files -- so the
- * body below uses the g_ globals those defines name: same registers, same
- * statements.)
+ * The fix and its table come from upstream JetSetRadioFuture-Unleashed
+ * 68032c2 (v0.6.3), whose override copied the generated body statement for
+ * statement. The body below is our own instead, written from what the
+ * function does, so no translation of the game's code sits in this file:
+ * it reads the three floats at edx, sums their squares in the game's order
+ * (x*x + y*y, then + z*z, so the approximation sees the same input), takes
+ * the Pentium III's rsqrtss of that bit for bit on any host (sse_p3.h, his
+ * table), and writes the scaled vector to ecx. Each product goes through a
+ * volatile so the compiler cannot fuse a multiply into an add (an FMA rounds
+ * once where the console rounds twice). It leaves the xmm registers alone:
+ * they are caller-saved in the game's calling convention, so no caller
+ * should read them back (not checked against every caller; the sparks on
+ * hardware are the test). RECOMP_SSE_P3=0: the generated body, with the
+ * exact value.
  */
 #include "sse_p3.h"
 extern void sub_0014C410_gen(void);
@@ -6384,23 +6390,15 @@ static float rsqrtss_p3(float x)
 void sub_0014C410(void)
 {
     if (!sse_p3_on()) { sub_0014C410_gen(); return; }
-    g_xmm0 = XMM_SCALAR(MEMF(g_edx));                                        /* movss */
-    g_xmm1 = XMM_SCALAR(MEMF(g_edx + 4));                                    /* movss */
-    g_xmm2 = XMM_SCALAR(MEMF(g_edx + 8));                                    /* movss */
-    g_xmm4.f[0] = g_xmm0.f[0];                                               /* movss */
-    g_xmm0.f[0] = g_xmm0.f[0] * g_xmm0.f[0];                                   /* mulss */
-    g_xmm5.f[0] = g_xmm1.f[0];                                               /* movss */
-    g_xmm1.f[0] = g_xmm1.f[0] * g_xmm1.f[0];                                   /* mulss */
-    g_xmm6.f[0] = g_xmm2.f[0];                                               /* movss */
-    g_xmm2.f[0] = g_xmm2.f[0] * g_xmm2.f[0];                                   /* mulss */
-    g_xmm0.f[0] = g_xmm0.f[0] + g_xmm1.f[0];                                   /* addss */
-    g_xmm0.f[0] = g_xmm0.f[0] + g_xmm2.f[0];                                   /* addss */
-    g_xmm0.f[0] = rsqrtss_p3(g_xmm0.f[0]);                                   /* rsqrtss */
-    g_xmm4.f[0] = g_xmm4.f[0] * g_xmm0.f[0];                                   /* mulss */
-    g_xmm5.f[0] = g_xmm5.f[0] * g_xmm0.f[0];                                   /* mulss */
-    g_xmm6.f[0] = g_xmm6.f[0] * g_xmm0.f[0];                                   /* mulss */
-    MEMWF(g_ecx, g_xmm4.f[0]);                                               /* movss */
-    MEMWF(g_ecx + 4, g_xmm5.f[0]);                                           /* movss */
-    MEMWF(g_ecx + 8, g_xmm6.f[0]);                                           /* movss */
-    g_esp += 4; return;                                                    /* ret */
+    const uint32_t in = g_edx, out = g_ecx;
+    const float x = MEMF(in), y = MEMF(in + 4), z = MEMF(in + 8);
+    volatile float xx = x * x, yy = y * y, zz = z * z;
+    volatile float d = xx + yy;
+    d = d + zz;
+    const float r = rsqrtss_p3(d);
+    volatile float ox = x * r, oy = y * r, oz = z * r;
+    MEMWF(out, ox);
+    MEMWF(out + 4, oy);
+    MEMWF(out + 8, oz);
+    g_esp += 4;                              /* ret: pop the return address */
 }
