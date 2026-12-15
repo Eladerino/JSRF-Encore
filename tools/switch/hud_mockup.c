@@ -161,7 +161,7 @@ int main(int argc, char **argv)
     FILE *f;
     int i, x, y;
     if (argc < 2) {
-        fprintf(stderr, "usage: %s out.ppm [play|boost|race|wired|specimen] [width height]\n", argv[0]);
+        fprintf(stderr, "usage: %s out.ppm [play|boost|race|wired|specimen|refined[-boost|-race|-wired]] [width height]\n", argv[0]);
         return 2;
     }
     W = argc > 4 ? atoi(argv[3]) : 1920;
@@ -173,6 +173,13 @@ int main(int argc, char **argv)
         b.cap = 8 * HK_MAX_VERTS;
         backdrop(1);
         hk_draw_specimen(&b, (float)W, (float)H);
+    } else if (!strncmp(scene, "refined", 7)) {
+        /* refined, refined-boost, refined-race, refined-wired: the same
+         * scenes in the Refined style. */
+        const char *base = scene[7] == '-' ? scene + 8 : "play";
+        backdrop(!strcmp(base, "race"));
+        state_for(&s, base);
+        hk_draw_refined(&b, &s, (float)W, (float)H);
     } else {
         backdrop(!strcmp(scene, "race"));
         state_for(&s, scene);

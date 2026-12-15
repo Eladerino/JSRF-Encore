@@ -64,6 +64,11 @@ typedef struct {
  * than in the middle 4:3. Returns the vertices written. */
 int hk_draw(HkBuf *b, const HkState *s, float w, float h);
 
+/* The Refined style: the original's own pieces and places (health bar,
+ * can and count, speed wedge, at the right) redrawn clean, upright and
+ * flat. The race position and lap stay the game's in this style. */
+int hk_draw_refined(HkBuf *b, const HkState *s, float w, float h);
+
 /* A sheet of the kit's lettering and icons at large size, for judging the
  * shapes (the host mockup only; nothing in game calls it). */
 int hk_draw_specimen(HkBuf *b, float w, float h);
