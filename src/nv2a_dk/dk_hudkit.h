@@ -1,6 +1,7 @@
-/* The Remade HUD's drawing kit: every piece built from flat triangles in
- * code, so it is sharp at any render size and costs one draw call (all of
- * it untextured, it batches into a single ImGui draw list command).
+/* The drawing kit for the redrawn HUDs (Remade and Refined): every piece
+ * built from flat triangles in code, so it scales to any render size and
+ * costs one draw call (all of it untextured, it batches into a single ImGui
+ * draw list command).
  *
  * The look follows the original's own language (black strips with bar
  * marks, keylined digits, square icon tiles, yellow for the player, cyan
