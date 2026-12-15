@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Eladerino/JSRF-Encore/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/Eladerino/jsrf-encore-nx/releases/latest"><b>Download</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
   <a href="docs/switch-port.md">Port notes</a> ·
@@ -68,7 +68,7 @@ You need a Switch running Atmosphère with title takeover, and the
 standalone US *Jet Set Radio Future* disc.
 
 1. Download `jsrf-encore-<version>-switch.zip` from the
-   [latest release](https://github.com/Eladerino/JSRF-Encore/releases/latest).
+   [latest release](https://github.com/Eladerino/jsrf-encore-nx/releases/latest).
 2. Extract it at the root of the SD card. It makes the folder
    `sdmc:/switch/jsrf-encore/` with `jsrf-encore.nro`, `options.txt`,
    `READ-ME-FIRST.txt`, the licence files and an empty `game/` folder.
@@ -117,7 +117,7 @@ choose to, it is at your own risk.
 
 ## Reporting bugs
 
-Open an [issue](https://github.com/Eladerino/JSRF-Encore/issues) with the
+Open an [issue](https://github.com/Eladerino/jsrf-encore-nx/issues) with the
 run's log attached. The log is off by default: set `log=1` in
 `options.txt`, play up to the problem, and attach
 `sdmc:/switch/jsrf-encore/Logs/last-run.log` (the run before it is kept as
@@ -201,7 +201,7 @@ you own.
 | iPhone and iPad, iOS 15 or later (iPhone XS or newer recommended) | [JSRF-Unleashed-iOS.ipa](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-iOS.ipa) — less tested on iPads |
 | Windows 10 or 11, 64-bit | [JSRF-Unleashed-windows-x86_64.zip](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-windows-x86_64.zip) — tested under Wine |
 | Android 10 or later, 64-bit, Snapdragon 8 Gen 1 or newer | [JSRF-Unleashed-android-arm64.apk](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-android-arm64.apk) — tested in the Android emulator |
-| Nintendo Switch, Atmosphère (this fork) | [Latest Switch release](https://github.com/Eladerino/JSRF-Encore/releases/latest) — download the `jsrf-encore-<version>-switch.zip` file on that page (`jsrf-unleashed-` up to v0.5.7): the `.nro`, the settings file and an empty `game/` folder; see [Install](#install) above |
+| Nintendo Switch, Atmosphère (this fork) | [Latest Switch release](https://github.com/Eladerino/jsrf-encore-nx/releases/latest) — download the `jsrf-encore-<version>-switch.zip` file on that page (`jsrf-unleashed-` up to v0.5.7): the `.nro`, the settings file and an empty `game/` folder; see [Install](#install) above |
 
 Every version is on the [Releases](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases) page; what changed is in the [changelog](CHANGELOG.md).
 
