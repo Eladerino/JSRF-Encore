@@ -7,6 +7,12 @@ related rows, and keep rows for each section together in their registration
 order. Use `enabled()` for actions that require a particular game state; the
 row stays visible with its explanation while its control is disabled.
 
+The Switch build draws its own menu from the row tables in
+`src/nv2a_dk/nv2a_dk_menu.c`, not from `XBOX_MENU_ITEM`. Its pages run
+Display, Graphics, Controller, Cheats, Music, Developer and Info, and it
+opens on Display. Info takes the place of File. The rules below hold for
+both menus.
+
 ## Labels and values
 
 - Use short, player-facing labels. Put a restart marker at the end as
