@@ -6,6 +6,7 @@
   <a href="https://github.com/Eladerino/jsrf-encore-nx/releases/latest"><b>Download</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
+  <a href="#jsrf-encore-in-development">In development</a> ·
   <a href="docs/switch-port.md">Port notes</a> ·
   <a href="#credits">Credits</a>
 </p>
@@ -44,8 +45,9 @@ so expect bugs in later areas. Open issues and the testing setup are in the
   seven pages: Display, Graphics, Controller, Cheats, Music, Developer and
   Info, with help text for the selected row. Choices are saved and survive
   restarts unless a row says it lasts one session.
-- **Picture.** Widescreen stretch (on by default), true widescreen or the
-  original 4:3, internal resolution from 1x to 4x, anisotropic filtering,
+- **Picture.** In the current release, widescreen stretch (on by default) or
+  the original 4:3. True widescreen is in development and is not in v0.5.7.
+  Internal resolution from 1x to 4x, anisotropic filtering,
   a frame rate counter, and optional CRT, vignette, anti-aliasing and
   sharpening filters, all off by default.
 - **Camera.** The right-stick camera eases back when you let go, with an
@@ -63,6 +65,57 @@ so expect bugs in later areas. Open issues and the testing setup are in the
 - **Plain text settings.** `options.txt` beside the `.nro` holds every
   boot-time setting with a note on each line. Info > Reset All Settings puts
   everything back to the defaults without touching your save.
+
+## JSRF Encore in development
+
+This section is a provisional look at the next release. Nothing here is in
+the v0.5.7 download above, and there is no release date yet. If you just want
+to play, use the current release and the install steps on this page. Do not
+rename your working `sdmc:/switch/jsrf-unleashed/` folder by hand.
+
+Already working in development builds on real hardware:
+
+- **True widescreen.** Gameplay fills 16:9 with a wider view instead of a
+  stretched picture, with the health, spray cans and boost display moved to
+  the screen edges. The boost effect has been fixed so it covers the full
+  width without seams. Stretch stays the default for now, and true
+  widescreen will be an option. Some scenes still need testing, including
+  dialogue, split screen and versus.
+- **Wide culling, optional and off by default.** This draws scenery at the
+  far edges of the wider view that the game would otherwise skip. It looks
+  more correct and it costs performance, so it will be your choice.
+- **A new HUD.** The wired core has been captured in game: segmented health,
+  spray can count, speed gauge, and chevron arrows with a BOOST READY plate.
+  The classic HUD remains an option. Score, trick, timer and race pieces are
+  not finished yet, and damage and split screen still need testing.
+
+![Development capture of the new HUD in game, showing health, 10 of 30 spray cans, chevron arrows and BOOST READY. The frame rate counter was on for testing](docs/images/encore-hud-development.jpg)
+
+*Development capture, not the current release. The frame rate counter in the
+corner was on for testing.*
+
+Still being worked on or waiting on a clean hardware test:
+
+- **The Encore rename.** New name, icon and folder, with an automatic move
+  from the old folder on first launch. The build is verified, but the clean
+  end to end migration test is still owed, including loading an existing save
+  from the new folder.
+- **A clock floor.** Some boots start the GPU below stock speed and stay
+  there. A fix that raises it back to stock, never above, corrected every
+  affected boot in testing. The final registered test is still owed.
+- **Enemy camera with the graffiti camera off.** A candidate fix is built.
+  It still needs a hands on test against enemies before it can ship.
+- **A clean missing game screen, the settings overlay refresh, and rumble.**
+  Desk work and test builds exist. None of these is promised for the next
+  release until it passes on hardware.
+- **Performance.** Profiling is ongoing. There is no 60 frames a second
+  claim here, and no performance number will be added without a verified
+  stock clock measurement.
+
+Known issues being carried openly: the minimap can go stale or rotate
+wrongly, and the rank column can appear late after a mission. Later areas
+are still lightly tested.
+
 
 ## Install
 
@@ -585,7 +638,7 @@ empty tables in their place.
 - **JuMatt**, creator of [JSRF Unleashed](https://github.com/JuMatt/JetSetRadioFuture-Unleashed),
   the project this port is built on. The free-skate map names and mission
   IDs follow its [0.6.6 selector](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/commit/df1af3d0c01fd93800876183f73976ad4aa92e29).
-- **Eladerino**, the Switch port (JSRF Encore, formerly JSRF Unleashed NX).
+- The Switch port: JSRF Encore, formerly JSRF Unleashed NX.
 - **Hise**, the Brazilian Portuguese translation.
 - **skeammer**, whose [jsrf-nx](https://github.com/skeammer/jsrf-nx) is the
   basis of the Deko3D renderer and shader packs, used with his permission.
