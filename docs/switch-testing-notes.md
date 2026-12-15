@@ -74,6 +74,19 @@ Two renderer guards belong to the same story:
   the GL profile prints how many calls were sent and skipped each
   second. RECOMP_GL_UNIFORM_SKIP=0 sends every call.
 
+## The clock floor (clock_floor)
+
+A boot can draw GPU 307 MHz instead of the stock 384, and a run on
+that draw fails the stock-clock gate. clock_floor (on by default)
+reads the three clocks at boot and every 2 s, and in handheld mode
+raises any that reads below stock back to stock (1020 / 384 /
+1331.2 MHz), with a `[SWITCH] clockfloor:` line for each correction.
+It never lowers a clock, never sets one above stock and does nothing
+docked. If something keeps pulling a clock down (four corrections
+inside a minute), it stands down for the rest of the boot and says
+so. clock_floor=0 turns it off; a lower clock_watch override becomes
+that domain's floor.
+
 ## Measured state
 
 - Current release (v0.3.0, standing on the v0.2.0 cycle's
