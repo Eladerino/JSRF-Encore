@@ -347,6 +347,12 @@ write_default_options() {
         "# does nothing docked. 0 = never touch the clocks." \
         "clock_floor=1" \
         "" \
+        "# 1 = run the CPU at 1785 MHz (the console's own boost speed)" \
+        "# instead of 1020, handheld and docked. The busiest areas are" \
+        "# held back by the CPU, so this is the setting most likely to" \
+        "# lift them. More heat and battery use. Needs clock_floor=1." \
+        "cpu_boost=0" \
+        "" \
         "# Log time spent busy-waiting (spinning)." \
         "JSRF_SPIN_LOG=0" \
         "" \

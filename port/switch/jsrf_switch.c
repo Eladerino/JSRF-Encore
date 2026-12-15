@@ -580,6 +580,7 @@ static const struct { const char *name, *var; int presence; } k_opts[] = {
     { "clock_gpu",    "JSRF_CLOCK_GPU",      0 },
     { "clock_mem",    "JSRF_CLOCK_MEM",      0 },
     { "clock_floor",  "JSRF_CLOCK_FLOOR",    0 },
+    { "cpu_boost",    "JSRF_CPU_BOOST",      0 },
     { "dkserver",     "JSRF_DKSERVER",       0 },
     { "fast_gpu",     "RECOMP_NV2A_FLUSH_ACK", 0 },
     { "nintendo_layout", "RECOMP_NINTENDO_LAYOUT", 0 },
@@ -1084,6 +1085,19 @@ static ClockFloor s_floor;
 static int s_floor_on = -1;   /* -1: options not read yet */
 static u32 s_floor_hz[3] = { 1020000000u, 384000000u, 1331200000u };
 
+/* cpu_boost=1 (options.txt, default off): the CPU's floor becomes
+ * 1785 MHz, the rate Horizon itself uses for its boost mode, in
+ * handheld and docked alike; GPU and memory keep their stock floors
+ * and stay handheld-only. Why: the 99th Street frame is bound by the
+ * game's own thread on the CPU, not by the GPU, so a faster CPU is the
+ * one clock that should move it. It is an overclock against the
+ * 1020 MHz game profile: more heat and battery, and not what Horizon
+ * pairs with GPU 384 (its boost mode drops the GPU to 76.8 MHz), so it
+ * is the player's choice, off by default, and a boosted run is not a
+ * stock-clock measurement (the [SWPERF] clocks line shows 1785). */
+#define JSRF_CPU_BOOST_HZ 1785000000u
+static int s_cpu_boost;
+
 /* Rates in Hz, not truncated MHz: stock EMC is 1331.2 MHz, and a floor
  * of 1331.0 would never match a read. Returns how many were read. */
 static int clocks_read_hz(u32 hz[3])
@@ -1109,13 +1123,19 @@ static void clock_floor_step(void)
     if (s_floor_on < 0) {
         const char *e = getenv("JSRF_CLOCK_FLOOR");
         const char *w = getenv("JSRF_CLOCK_WATCH");
+        const char *b = getenv("JSRF_CPU_BOOST");
         s_floor_on = !(e && atoi(e) == 0);
+        s_cpu_boost = b && atoi(b) != 0;
+        if (s_cpu_boost) s_floor_hz[0] = JSRF_CPU_BOOST_HZ;
         /* clock_watch's overrides are already capped at stock; a lower
          * one becomes that domain's floor. */
         if (w && atoi(w) != 0)
             for (i = 0; i < 3; i++)
                 if (s_clock_want_mhz[i] < k_clock_mods[i].stock_mhz)
                     s_floor_hz[i] = s_clock_want_mhz[i] * 1000000u;
+        if (s_cpu_boost)
+            fprintf(stderr, "[SWITCH] cpu boost: on, CPU floor %u MHz (cpu_boost=1)%s\n",
+                    JSRF_CPU_BOOST_HZ / 1000000u, s_floor_on ? "" : ", but clock_floor=0 leaves it unset");
         if (!s_floor_on)
             fprintf(stderr, "[SWITCH] clockfloor: off (clock_floor=0)\n");
         else if (!clocks_init_ok())
@@ -1125,10 +1145,19 @@ static void clock_floor_step(void)
                     s_floor_hz[0] / 1000000u, s_floor_hz[1] / 1000000u, s_floor_hz[2] / 1000000u);
     }
     if (!s_floor_on || s_floor.stood_down || !clocks_init_ok()) return;
-    if (appletGetOperationMode() != AppletOperationMode_Handheld) return;
-    if (clocks_read_hz(hz) == 0) return;
-    mask = clock_floor_decide(&s_floor, hz, s_floor_hz, armGetSystemTick(),
-                              armGetSystemTickFreq() * 60);
+    {
+        /* Docked, only the boosted CPU has a floor (0 never reads below). */
+        const u32 *floor_hz = s_floor_hz;
+        u32 docked[3] = { 0, 0, 0 };
+        if (appletGetOperationMode() != AppletOperationMode_Handheld) {
+            if (!s_cpu_boost) return;
+            docked[0] = s_floor_hz[0];
+            floor_hz = docked;
+        }
+        if (clocks_read_hz(hz) == 0) return;
+        mask = clock_floor_decide(&s_floor, hz, floor_hz, armGetSystemTick(),
+                                  armGetSystemTickFreq() * 60);
+    }
     if (mask < 0) {
         fprintf(stderr, "[SWITCH] clockfloor: tug-of-war, %d applies in 60 s, standing down for this boot\n",
                 s_floor.applies + 1);

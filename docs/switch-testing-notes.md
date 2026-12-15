@@ -87,6 +87,11 @@ inside a minute), it stands down for the rest of the boot and says
 so. clock_floor=0 turns it off; a lower clock_watch override becomes
 that domain's floor.
 
+cpu_boost=1 (off by default) makes the CPU's floor 1785 MHz, docked
+as well as handheld. It is an overclock against the game profile, so
+a boosted run is not a stock-clock measurement; the clocks line shows
+1785.
+
 ## Measured state
 
 - Current release (v0.3.0, standing on the v0.2.0 cycle's
