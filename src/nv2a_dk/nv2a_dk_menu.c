@@ -314,6 +314,30 @@ int nv_window_pref_nintendo_layout(void)
     return s_layout;
 }
 
+/* Rumble on/off. XInputSetState (port/recomp_manual.c) asks for this on
+ * every call and sends the motors zero while it is off: the game refreshes
+ * its vibration continuously, so a change lands at the next call and a
+ * rumble in progress stops then too. Default on, the game's behaviour.
+ * The game thread reads it and the menu writes it on the renderer thread,
+ * so it crosses as an atomic, like the menu's other cross-thread state. */
+static volatile int s_rumble = -1;
+
+int nv_window_pref_rumble(void)
+{
+    int v = __atomic_load_n(&s_rumble, __ATOMIC_ACQUIRE);
+    if (v < 0) {
+        v = cfg_get("rumble", 1) != 0;
+        __atomic_store_n(&s_rumble, v, __ATOMIC_RELEASE);
+    }
+    return v;
+}
+
+static void rumble_set_pref(int on)
+{
+    __atomic_store_n(&s_rumble, on ? 1 : 0, __ATOMIC_RELEASE);
+    cfg_set("rumble", on ? 1 : 0);
+}
+
 static void rcam_set_mode(int mode)
 {
     s_rcam_mode = mode < 0 ? 0 : mode > 2 ? 2 : mode;
@@ -713,6 +737,8 @@ static int  ease_get(intptr_t a) { (void)a; return nv_window_pref_rstick_ease();
 static void ease_set(intptr_t a, int on) { (void)a; rcam_set_ease(on); }
 static int  hold_get(intptr_t a) { (void)a; return nv_window_pref_rstick_holdview(); }
 static void hold_set(intptr_t a, int on) { (void)a; rcam_set_hold(on); }
+static int  rumble_get(intptr_t a) { (void)a; return nv_window_pref_rumble(); }
+static void rumble_set(intptr_t a, int on) { (void)a; rumble_set_pref(on); }
 static int  layout_get(intptr_t a) { (void)a; return nv_window_pref_nintendo_layout(); }
 static void layout_set_row(intptr_t a, int on) { (void)a; layout_set(on); }
 static int  sw_get(intptr_t a) { return switch_get(&k_sw[a]); }
@@ -750,6 +776,7 @@ static const DkRow k_controller_rows[] = {
     */
     SECTION("PAD"),
     CHECK("NINTENDO LAYOUT (A/B, X/Y)", "The face buttons by their printed names: A does what A says, and B what B says. The game's own prompts are drawn for an Xbox pad and do not move. Applies at once; kept in the settings file and options.txt.", layout_get, layout_set_row),
+    CHECK("RUMBLE", "The controller vibrates when the game asks it to, as the Xbox pad did. Off keeps the controller still. Applies at once; kept in the settings file.", rumble_get, rumble_set),
     CHECKA("BOTH STICKS IN GAME MENUS (RESTART)", "The left and the right sticks both move through the game's own menus. Takes effect from the next start; kept in options.txt.", sw_get, sw_set, SW_STICKBOTH),
 };
 
@@ -1949,6 +1976,7 @@ static void reset_apply(void)
     rcam_set_ease(0);
     rcam_set_hold(1);
     layout_set(0);          /* nintendo_layout=0 */
+    rumble_set_pref(1);     /* rumble on: the game's behaviour */
     switch_reset(&k_sw[SW_STICKBOTH], 0);
     /* Cheats */
     warn_set(0, 1);         /* cheat_warnings back on */

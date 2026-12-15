@@ -48,7 +48,8 @@ so expect bugs in later areas. Open issues and the testing setup are in the
   sharpening filters, all off by default.
 - **Camera.** The right-stick camera eases back when you let go, with an
   option to hold its view, an option to keep the follow camera out of walls,
-  and the Xbox's graffiti camera cuts on by default.
+  and the Xbox's graffiti camera cuts on by default. Controller also has a
+  Rumble switch (on by default, as on the Xbox).
 - **Music.** Play any track or whole DJ mix, set a soundtrack for each
   free-skate area, and add your own `.ADX` files in the `custom_tracks`
   folder. A NOW PLAYING banner names each new song.
