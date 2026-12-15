@@ -563,18 +563,51 @@ static void area_block(HkBuf *b, const HkState *s, float h, float u)
     label(b, s->area, EDGE * u + 17 * u, y + 4 * u, lh, C_WHITE);
 }
 
+/* Wet paint running down a wall: a band of paint with drips of three
+ * lengths, each ending in a bead. `g` grows every part, so the same call
+ * draws the ink keyline under the white. */
+static void drip_shape(HkBuf *b, float x, float y, float s, float g, uint32_t c)
+{
+    static const float d[3][3] = {        /* x, length, width, of the tile */
+        { 0.33f, 0.36f, 0.13f }, { 0.55f, 0.17f, 0.12f }, { 0.76f, 0.27f, 0.12f },
+    };
+    float p[8];
+    int i;
+    para(p, x + 0.20f * s - g, y + 0.17f * s - g, 0.66f * s + 2 * g, 0.24f * s + 2 * g, 0.05f * s);
+    quad(b, p, c, c);
+    for (i = 0; i < 3; i++) {
+        float cx = x + d[i][0] * s, w = d[i][2] * s, y1 = y + (0.40f + d[i][1]) * s;
+        stroke(b, cx, y + 0.36f * s, cx, y1, w + 2 * g, c);
+        disc(b, cx, y1, w * 0.62f + g, w * 0.72f + g, c, c);
+    }
+}
+
+/* Tags in the area: the cyan tile with a paint drip, done over total in
+ * the HUD's lettering, and a pip for every tag spot underneath, filled as
+ * each is sprayed (the lap pips' shape, so progress reads one way
+ * everywhere). Cyan when every spot is done. */
 static void tags_block(HkBuf *b, const HkState *s, float h, float u)
 {
     char done[12], tot[12];
-    const float x = EDGE * u, y = h - 38 * u, ts = 20 * u;
-    int all = s->tags_total > 0 && s->tags_done >= s->tags_total;
-    float dw;
+    const float x = EDGE * u, y = h - 40 * u, ts = 20 * u, k = 0.06f * ts;
+    int all = s->tags_total > 0 && s->tags_done >= s->tags_total, i, n;
+    float dw, tx = x + ts + 10 * u, pw, pitch;
     tile(b, x, y, ts, u, C_CYAN_T, C_CYAN_B);
-    tag_glyph(b, x, y, ts, C_CYAN_B);
+    drip_shape(b, x, y, ts, k, C_INK);
+    drip_shape(b, x, y, ts, 0, C_WHITE);
     snprintf(done, sizeof done, "%d", s->tags_done);
     snprintf(tot, sizeof tot, "/%d", s->tags_total);
-    dw = text(b, done, x + ts + 10 * u, y + 2 * u, 16 * u, all ? C_CYAN_T : C_WHITE);
-    text(b, tot, x + ts + 13 * u + dw, y + 9.5f * u, 8.5f * u, all ? C_CYAN_T : C_WHITE);
+    dw = text(b, done, tx, y + 1 * u, 16 * u, all ? C_CYAN_T : C_WHITE);
+    text(b, tot, tx + 3 * u + dw, y + 8.5f * u, 8.5f * u, all ? C_CYAN_T : C_WHITE);
+    /* Pips: one a spot, squeezed to fit 120u when an area has many. */
+    n = s->tags_total < 0 ? 0 : s->tags_total > 60 ? 60 : s->tags_total;
+    pitch = n > 0 && n * 7.5f * u > 120 * u ? 120 * u / n : 7.5f * u;
+    pw = pitch * 0.72f;
+    for (i = 0; i < n; i++) {
+        float q[8];
+        para(q, tx + 1 * u + i * pitch, y + 21 * u, pw, 3.6f * u, 1.4f * u);
+        quad(b, q, i < s->tags_done ? C_CYAN_T : C_EMPTY, i < s->tags_done ? C_CYAN_B : C_EMPTY);
+    }
 }
 
 /* Digits in fixed cells, each centred in the width of a zero, so a
