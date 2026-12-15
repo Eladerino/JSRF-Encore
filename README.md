@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="docs/images/banner.png" width="640" alt="Jet Set Radio Future Unleashed">
+  <img src="docs/branding/jsrf-encore-wordmark.png" width="640" alt="JSRF Encore">
 </p>
 
-# JSRF Unleashed NX: Jet Set Radio Future for Nintendo Switch
+# JSRF Encore: Jet Set Radio Future for Nintendo Switch
 
-**This is the Nintendo Switch port of JSRF Unleashed, created by JuMatt. The original project lives at https://github.com/JuMatt/JetSetRadioFuture-Unleashed. This repository is the Switch port of it, and everything here builds on his work.**
+**JSRF Encore is the Nintendo Switch port of JSRF Unleashed, created by JuMatt. The original project lives at https://github.com/JuMatt/JetSetRadioFuture-Unleashed. This repository is the Switch port of it, and everything here builds on his work.**
 
 This page describes the current main branch, after the v0.5.7 release.
 
-JSRF Unleashed NX runs the JSRF Unleashed recomp as a homebrew `.nro` on a
+JSRF Encore (called JSRF Unleashed NX up to v0.5.7) runs the JSRF Unleashed recomp as a homebrew `.nro` on a
 modded Nintendo Switch running Atmosphère, launched through title takeover.
 It boots and plays on real hardware. It needs the files from your own copy of
 the game, the standalone US disc: no game data is included in this repository
@@ -61,7 +61,8 @@ from your own copy of the game.
 
 - **Prebuilt:** download the Switch zip from this repository's
   [latest release](https://github.com/Eladerino/JetSetRadioFuture-Unleashed-NX/releases/latest)
-  (the file is named `jsrf-unleashed-<version>-switch.zip`) and
+  (the file is named `jsrf-encore-<version>-switch.zip`, or
+  `jsrf-unleashed-<version>-switch.zip` for v0.5.7 and earlier) and
   extract it at the root of the SD card. It puts
   `jsrf-unleashed.nro`, `options.txt`, a `READ-ME-FIRST.txt`,
   `LICENSE`, `NOTICE`, the `LICENSES/` folder and an empty
@@ -216,7 +217,7 @@ you own.
 | iPhone and iPad, iOS 15 or later (iPhone XS or newer recommended) | [JSRF-Unleashed-iOS.ipa](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-iOS.ipa) — less tested on iPads |
 | Windows 10 or 11, 64-bit | [JSRF-Unleashed-windows-x86_64.zip](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-windows-x86_64.zip) — tested under Wine |
 | Android 10 or later, 64-bit, Snapdragon 8 Gen 1 or newer | [JSRF-Unleashed-android-arm64.apk](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-android-arm64.apk) — tested in the Android emulator |
-| Nintendo Switch, Atmosphère (this fork) | [Latest Switch release](https://github.com/Eladerino/JetSetRadioFuture-Unleashed-NX/releases/latest) — download the `jsrf-unleashed-<version>-switch.zip` file on that page: the `.nro`, the settings file and an empty `game/` folder; see [Nintendo Switch (this fork)](#nintendo-switch-port) above |
+| Nintendo Switch, Atmosphère (this fork) | [Latest Switch release](https://github.com/Eladerino/JetSetRadioFuture-Unleashed-NX/releases/latest) — download the `jsrf-encore-<version>-switch.zip` file on that page (`jsrf-unleashed-` up to v0.5.7): the `.nro`, the settings file and an empty `game/` folder; see [Nintendo Switch (this fork)](#nintendo-switch-port) above |
 
 Every version is on the [Releases](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases) page; what changed is in the [changelog](CHANGELOG.md).
 
@@ -615,7 +616,7 @@ empty tables in their place.
   repository ports to the Switch. The original project lives at
   [JuMatt/JetSetRadioFuture-Unleashed](https://github.com/JuMatt/JetSetRadioFuture-Unleashed);
   this repository is the Switch port of it.
-- **Switch port (JSRF Unleashed NX):** Eladerino
+- **Switch port (JSRF Encore, formerly JSRF Unleashed NX):** Eladerino
 - **Brazilian Portuguese translation:** Hise
 - [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) — the static
   recompilation toolkit this is a port on top of. Its documentation is kept at
@@ -633,8 +634,10 @@ empty tables in their place.
   to check against.
 - devkitPro and libnx — the homebrew toolchain and library the
   Switch build is made with.
-- The title lettering in the banner is set in
+- The title lettering in the upstream banner (`docs/images/banner.png`) is set in
   [Nise JSRF](https://www.dafont.com/nisejsrf.font), a free font by Yoyo.
+  The JSRF Encore wordmark and `.nro` icon are our own drawings, set in
+  Inter (OFL); their sources are in `docs/branding/`.
 - Smilebit and SEGA, who made the game.
 
 ## License

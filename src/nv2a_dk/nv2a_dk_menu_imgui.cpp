@@ -360,7 +360,7 @@ void build_menu(int fb_w, int fb_h)
             float w1 = dk_menu_draw_game_text(wdl, ImVec2(hp.x + 104.0f * u, ty),
                                               "JSRF ", 27.0f * u, u32(kTitle));
             dk_menu_draw_game_text(wdl, ImVec2(hp.x + 104.0f * u + w1 + 2.0f * u, ty),
-                                   "UNLEASHED NX", 27.0f * u, u32(kOrange));
+                                   "ENCORE", 27.0f * u, u32(kOrange));
             ImGui::SetCursorPosY(y0 + th + 6.0f * u);
         } else {
             float settings_x = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
@@ -371,7 +371,7 @@ void build_menu(int fb_w, int fb_h)
             ImGui::PushFont(nullptr, 34.0f * u);
             ImGui::TextColored(kTitle, "JSRF ");
             ImGui::SameLine(0.0f, 0.0f);
-            ImGui::TextColored(kOrange, "UNLEASHED NX");
+            ImGui::TextColored(kOrange, "ENCORE");
             float th = ImGui::GetTextLineHeight();
             ImGui::PopFont();
             ImGui::SetCursorPosY(y0 + th + 6.0f * u);

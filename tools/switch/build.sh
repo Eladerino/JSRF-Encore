@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build.sh -- build the JSRF Unleashed Switch fork end to end.
+# build.sh -- build JSRF Encore, the JSRF Unleashed Switch fork, end to end.
 #
 # Runs on the build machine inside WSL2 (Ubuntu). The disc dump and
 # the generated C never leave that machine: the generated code is
@@ -41,7 +41,7 @@
 #                      means none, every time: it is not remembered from
 #                      an earlier build. Changing it recompiles all of the
 #                      generated code (SKIP_RECOMP=1 still applies).
-#   RELEASE=1  also make jsrf-unleashed-<tag>.zip (in EXPORT_DIR, else
+#   RELEASE=1  also make jsrf-encore-<tag>.zip (in EXPORT_DIR, else
 #              WORK_DIR): the .nro, a fresh options.txt at the release
 #              defaults, READ-ME-FIRST.txt, an empty game/ folder and the
 #              license texts (LICENSE, NOTICE, LICENSES/) under
@@ -238,13 +238,14 @@ cp -r "$WORK_DIR/game_extracted/." "$DIST/game/"
 [ -n "$ELF" ] && cp "$ELF" "$WORK_DIR/dist/debug/jsrf_recomp.elf"
 [ -n "$MAP" ] && cp "$MAP" "$WORK_DIR/dist/debug/jsrf_recomp.map"
 cat > "$DIST/READ-ME-FIRST.txt" <<'EOF'
-JSRF Unleashed for Switch
+JSRF Encore for Switch
+(the Switch port of JuMatt's JSRF Unleashed)
 
 Copy this whole folder to the SD card as sdmc:/switch/jsrf-unleashed/
 (so the .nro sits in that folder, beside game/).
 
 Launch through title takeover: hold R while starting any installed
-game, then pick JSRF Unleashed from the homebrew menu. Applet mode
+game, then pick JSRF Encore from the homebrew menu. Applet mode
 (Album) will refuse, on screen, in plain words.
 
 game/ holds the game files from your own disc (default.xbe and
@@ -260,7 +261,7 @@ EOF
 # folder is seeded with once. Performance testing switches are all off.
 write_default_options() {
     printf '%s\r\n' \
-        "# JSRF Unleashed for Switch -- options" \
+        "# JSRF Encore for Switch -- options" \
         "# Change a value, save, and copy this file to the SD card beside" \
         "# jsrf-unleashed.nro. 1 means on, 0 means off. Lines starting with #" \
         "# are notes and are ignored. The log's [SWITCH] options: line shows" \
@@ -459,7 +460,7 @@ if [ "${RELEASE:-0}" = "1" ]; then
     cp -r "$FORK_DIR/LICENSES" "$REL_DIR/LICENSES"
     ZIP_DIR="$WORK_DIR"
     [ -n "${EXPORTED:-}" ] && ZIP_DIR="$EXPORTED"
-    ZIP="$ZIP_DIR/jsrf-unleashed-$VER.zip"
+    ZIP="$ZIP_DIR/jsrf-encore-$VER.zip"
     rm -f "$ZIP"
     python3 - "$REL_ROOT" "$ZIP" <<'PY'
 import os, sys, zipfile

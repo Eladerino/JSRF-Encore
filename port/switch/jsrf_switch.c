@@ -322,7 +322,7 @@ static void drop_custom_tracks_readme(const char *dir)
     f = fopen(path, "w");
     if (!f) return;
     fputs(
-"Custom tracks for JSRF Unleashed\n"
+"Custom tracks for JSRF Encore\n"
 "\n"
 "Put .adx files in this folder. They show up in the menu, under\n"
 "Music, in the CUSTOM TRACKS section, the next time you open it.\n"
@@ -680,13 +680,13 @@ static int launched_as_applet(void)
 static void say_launch_mode_problem(void)
 {
     consoleInit(NULL);
-    printf("JSRF Unleashed\n\n"
+    printf("JSRF Encore\n\n"
            "This was started in applet mode (through the Album),\n"
            "which does not give the game enough memory or the\n"
            "system calls its memory design needs.\n\n"
            "Start it through title takeover instead:\n"
            "hold R while launching any installed game, and pick\n"
-           "JSRF Unleashed from the homebrew menu that opens.\n\n"
+           "JSRF Encore from the homebrew menu that opens.\n\n"
            "Press + to exit.\n");
     PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -1407,7 +1407,7 @@ int nv_switch_main(int argc, char **argv, int (*host)(void))
     setenv("JSRF_SAVE_DIR", save, 1);
     setenv("JSRF_SETTINGS_FILE", cfg, 1);
     setenv("TMPDIR", tmp, 1);
-    fprintf(stderr, "[SWITCH] JSRF Unleashed %s\n[SWITCH] game: %s\n"
+    fprintf(stderr, "[SWITCH] JSRF Encore %s\n[SWITCH] game: %s\n"
                     "[SWITCH] data: %s\n", JSRF_VERSION, game, base);
     /* Build stamp: version + build date + commit, so a submitted log
      * ties to a commit (tools/check_log.py matches this line against

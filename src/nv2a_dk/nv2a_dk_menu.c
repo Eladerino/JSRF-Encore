@@ -383,8 +383,8 @@ static const char *file_renderer_value(intptr_t a, char *buf, size_t n)
 { (void)a; snprintf(buf, n, "THE SWITCH'S OWN GPU INTERFACE\nRENDER SCALE: %s", dk_ui_scale_name()); return buf; }
 static const char *file_about_value(intptr_t a, char *buf, size_t n)
 { (void)a; snprintf(buf, n,
-    "A FAN-MADE PORT OF JET SET RADIO FUTURE TO THE NINTENDO SWITCH.\n"
-    "THE RENDERER IS ADAPTED FROM SKEAMMER'S JSRF-NX, WITH THANKS.\n"
+    "JSRF ENCORE, A FAN-MADE PORT OF JET SET RADIO FUTURE TO THE NINTENDO SWITCH.\n"
+    "BUILT ON JUMATT'S JSRF UNLEASHED. THE RENDERER IS ADAPTED FROM SKEAMMER'S JSRF-NX, WITH THANKS.\n"
     "NOT AFFILIATED WITH SEGA OR NINTENDO."); return buf; }
 static void close_run(intptr_t a) { (void)a; xbox_MenuSetOpen(0); }
 /* Reset every setting: the apply half lives with modal_confirm
