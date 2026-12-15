@@ -474,6 +474,45 @@ float hk_strip(ImDrawList *dl, float x, float y, float w, float h, float u)
     return x + (5.0f + 3 * 3.6f + 3.0f) * m * u;
 }
 
+/* The Remade HUD's spray can, the one beside its can counter
+ * (dk_hudkit.c's can_icon), drawn the same way from shapes at size s
+ * (s = 1 is the HUD's 14 x 24 can): an ink keyline, the yellow body
+ * lit at the top, the white shoulder and nozzle, and the ink band.
+ * GRAFFITI's row pointer (Brandon, Dec 15): it is our own drawing,
+ * so the pointer needs no game files and matches the HUD on screen. */
+void hk_can(ImDrawList *dl, float x, float y, float s)
+{
+    const float cw = 14.0f * s, ch = 24.0f * s, k = 2.0f * s;
+    const ImVec2 sc(x + cw * 0.5f, y + 6.0f * s);  /* the shoulder's centre */
+    const ImU32 ink = u32(kHkInk);
+    dl->AddRectFilled(ImVec2(x - k, sc.y - k), ImVec2(x + cw + k, y + ch + k), ink);
+    dl->AddEllipseFilled(sc, ImVec2(cw * 0.5f + k, 4.0f * s + k), ink);
+    dl->AddRectFilled(ImVec2(x + cw * 0.35f - k, y - k), ImVec2(x + cw * 0.65f + k, y + 4.0f * s + k), ink);
+    dl->AddRectFilledMultiColor(ImVec2(x, sc.y), ImVec2(x + cw, y + ch), u32(kHkYelT), u32(kHkYelT),
+                                u32(kHkYelB), u32(kHkYelB));
+    /* The shoulder, white at its top fading into the body's yellow:
+     * one vertex-coloured fan, as in hk_shape. */
+    {
+        enum { N = 24 };
+        const float rx = cw * 0.5f, ry = 4.0f * s;
+        const ImVec2 uv = dl->_Data->TexUvWhitePixel;
+        dl->PrimReserve((N - 2) * 3, N);
+        const ImDrawIdx i0 = ImDrawIdx(dl->_VtxCurrentIdx);
+        for (int i = 1; i + 1 < N; i++) {
+            dl->PrimWriteIdx(i0);
+            dl->PrimWriteIdx(ImDrawIdx(i0 + i));
+            dl->PrimWriteIdx(ImDrawIdx(i0 + i + 1));
+        }
+        for (int i = 0; i < N; i++) {
+            const float a = 6.2831853f * float(i) / float(N);
+            const ImVec2 q(sc.x + rx * cosf(a), sc.y + ry * sinf(a));
+            dl->PrimWriteVtx(q, uv, u32(mix(kHkWhite, kHkYelT, (q.y - (sc.y - ry)) / (2.0f * ry))));
+        }
+    }
+    dl->AddRectFilled(ImVec2(x + cw * 0.35f, y), ImVec2(x + cw * 0.65f, y + 4.0f * s), u32(kHkWhite));
+    dl->AddRectFilled(ImVec2(x, y + 14.0f * s), ImVec2(x + cw, y + 17.5f * s), ink);
+}
+
 /* Lettering with the HUD's finish: a drop shadow, an ink keyline all
  * round (the letter drawn in ink at eight offsets), then the colour.
  * Returns the advance. */
@@ -1098,10 +1137,23 @@ void build_menu(int fb_w, int fb_h)
              * the 3u chunk and off the pane edge), tip at 13u --
              * inside focus_dx, so text never meets it. */
             float cy = p.y + h * 0.5f, tx = p.x + 7.0f * u;
-            if (!dk_menu_skin_ok())
+            if (graffiti) {
+                /* The Remade HUD's can, not the game's: drawn from
+                 * shapes, so it shows with the skin on or off. Sized
+                 * near the game can it replaces (44u tall with its
+                 * keyline, 28 HUD units), centred the same 6u left of
+                 * the band and straddling the pane's edge, with the
+                 * clip pushed out to cover the overhang. */
+                const float s = 1.55f * u, cw = 14.0f * s, ch = 24.0f * s;
+                const float cx = p.x - 6.0f * u - cw * 0.5f, cy0 = cy - ch * 0.5f;
+                dl->PushClipRect(ImVec2(cx - 4.0f * s, cy0 - 4.0f * s),
+                                 ImVec2(cx + cw + 4.0f * s, cy0 + ch + 4.0f * s), false);
+                hk_can(dl, cx, cy0, s);
+                dl->PopClipRect();
+            } else if (!dk_menu_skin_ok())
                 dl->AddTriangleFilled(ImVec2(tx, cy - 5.0f * u), ImVec2(tx, cy + 5.0f * u),
                                       ImVec2(tx + 6.0f * u, cy), u32(kWhite));
-            if (dk_menu_skin_ok()) {
+            else {
                 /* The game's spray can rides the band's left edge
                  * as the cursor, straddling the pane's border --
                  * the clip is pushed out to the can's own rect so
