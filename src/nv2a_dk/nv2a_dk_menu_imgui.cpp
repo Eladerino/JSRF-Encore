@@ -326,6 +326,14 @@ constexpr ImVec4 kHkYelT{255 / 255.0f, 230 / 255.0f, 70 / 255.0f, 1.0f};
 constexpr ImVec4 kHkYelB{246 / 255.0f, 172 / 255.0f, 0.0f, 1.0f};
 constexpr ImVec4 kHkCyanT{124 / 255.0f, 238 / 255.0f, 255 / 255.0f, 1.0f};
 constexpr ImVec4 kHkCyanB{16 / 255.0f, 172 / 255.0f, 226 / 255.0f, 1.0f};
+/* v4: the window itself. The HUD has no teal; its plates are black
+ * lit at the top, so the frame is the same black a step lighter than
+ * the panes (kHkStrip) it holds, which keeps the two apart without a
+ * second colour. The red is the HUD's danger red, kept to the
+ * caution stripe of a confirmation that can move story progress. */
+constexpr ImVec4 kHkFrameT{34 / 255.0f, 35 / 255.0f, 44 / 255.0f, 242 / 255.0f};
+constexpr ImVec4 kHkFrameB{17 / 255.0f, 17 / 255.0f, 23 / 255.0f, 242 / 255.0f};
+constexpr ImVec4 kHkRed{232 / 255.0f, 40 / 255.0f, 52 / 255.0f, 1.0f};
 
 ImVec4 mix(ImVec4 a, ImVec4 b, float t)
 {
@@ -685,15 +693,43 @@ void build_menu(int fb_w, int fb_h)
     const float pw = fb_w * 0.86f, ph = fb_h * 0.86f;
     ImGui::SetNextWindowPos(ImVec2((fb_w - pw) * 0.5f, (fb_h - ph) * 0.5f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Always);
-    if (!ImGui::Begin("##jsrf_menu", nullptr,
+    /* GRAFFITI v4: ImGui's own field (the skin's teal, rounded) is
+     * switched off and the window is drawn as one HUD plate below. */
+    if (graffiti) {
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+    }
+    const bool shown = ImGui::Begin("##jsrf_menu", nullptr,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (graffiti) ImGui::PopStyleColor(2);
+    if (!shown) {
         ImGui::End();
         return;
     }
     ImGui::PushFont(nullptr, 17.0f * u);
     wdl = ImGui::GetWindowDrawList();
+    if (graffiti) {
+        /* The frame: the HUD's tile cut (top right and bottom left)
+         * at the window's scale, keylined in ink with its drop
+         * shadow, and the strip's three white bar marks along the
+         * top edge, short of the cut (the badge holds the left
+         * corner). Upright: a lean this wide would push the
+         * panes off their columns. Drawn first, so every row and
+         * pane sits on it. */
+        const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+        ImVec2 fr[6];
+        const int n = hk_cut(fr, wp.x, wp.y, ws.x, ws.y, 0.0f, 22.0f * u);
+        wdl->PushClipRectFullScreen();
+        hk_shape(wdl, fr, n, 2.5f * u, kHkFrameT, kHkFrameB);
+        for (int i = 0; i < 3; i++) {
+            ImVec2 q[4];
+            hk_para(q, wp.x + ws.x - (64.0f - i * 7.0f) * u, wp.y + 8.0f * u, 3.4f * u, 12.0f * u, 3.6f * u);
+            wdl->AddConvexPolyFilled(q, 4, u32(kHkWhite));
+        }
+        wdl->PopClipRect();
+    }
 
     /* ── Header: the title and SETTINGS ── */
     float title_x = ImGui::GetCursorScreenPos().x;  /* where GRAFFITI's stripe starts */
@@ -1015,6 +1051,19 @@ void build_menu(int fb_w, int fb_h)
     /* GRAFFITI's panes are the HUD's black, edged in its ink. */
     ImGui::PushStyleColor(ImGuiCol_ChildBg, graffiti ? kHkStrip : kRowsFace);
     ImGui::PushStyleColor(ImGuiCol_Border, graffiti ? kHkInk : kRowsEdge);
+    /* v4: the rows pane's scrollbar as a HUD gauge (the empty grey
+     * track, a cyan grab while it moves) and square frames, so the
+     * checkboxes and the scrollbar stop being the menu's last rounded
+     * shapes. Popped with the pane. */
+    if (graffiti) {
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, kHkEmpty);
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, kHkCyanB);
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, kHkCyanT);
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
+    }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * u, 12.0f * u));
     ImGui::BeginChild("##rows", ImVec2(rows_w, body_h), ImGuiChildFlags_Borders);
     ImGui::PushFont(nullptr, 17.0f * u);
@@ -1281,8 +1330,18 @@ void build_menu(int fb_w, int fb_h)
                             u32(en ? row_text : kDisabled), r->label);
                 if (dk_menu_skin_ok())
                     dl->PopClipRect();
-                dl->AddRectFilled(c0, c1, u32(kChipFace), 3.0f * u);
-                dl->AddRect(c0, c1, u32(en ? kChipEdge : kDisEdge), 3.0f * u, 1.0f, 0);
+                if (graffiti) {
+                    /* v4: the value on a HUD tile, ink faced, edged in
+                     * the HUD's empty-gauge grey so it reads on the
+                     * black pane and on the yellow band alike. */
+                    ImVec2 t[6];
+                    const int n = hk_cut(t, c0.x, c0.y, c1.x - c0.x - 3.0f * u, c1.y - c0.y, 3.0f * u, 4.0f * u);
+                    dl->AddConvexPolyFilled(t, n, u32(kHkInk));
+                    dl->AddPolyline(t, n, u32(en ? kHkEmpty : kDisEdge), ImDrawFlags_Closed, 1.4f * u);
+                } else {
+                    dl->AddRectFilled(c0, c1, u32(kChipFace), 3.0f * u);
+                    dl->AddRect(c0, c1, u32(en ? kChipEdge : kDisEdge), 3.0f * u, 1.0f, 0);
+                }
                 dl->AddText(ImVec2(c0.x + 8.0f * u, c0.y + (chh - ImGui::GetTextLineHeight()) * 0.5f),
                             u32(en ? row_value : kDisabled), val);
                 float tri_x = c0.x + 11.0f * u + vw, tri_cy = (c0.y + c1.y) * 0.5f;
@@ -1500,7 +1559,14 @@ void build_menu(int fb_w, int fb_h)
                 ImGui::InvisibleButton("##row", ImVec2(rw, total_h),
                                        ImGuiButtonFlags_EnableNav);
                 note_focus(i, en);
-                if (dk_menu_skin_ok())
+                if (graffiti) {
+                    /* v4: the block on the HUD's black, a hairline of
+                     * its empty grey round it, not the teal panel. */
+                    ImVec2 t[6];
+                    const int n = hk_cut(t, rp.x - 6.0f * u, rp.y - 2.0f * u, rw + 6.0f * u, total_h + 4.0f * u, 0.0f, 8.0f * u);
+                    dl->AddConvexPolyFilled(t, n, u32(kHkInk));
+                    dl->AddPolyline(t, n, u32(kHkEmpty), ImDrawFlags_Closed, 1.2f * u);
+                } else if (dk_menu_skin_ok())
                     /* The big blocks get the message panel as a
                      * framed wash (the mock's STATUS treatment,
                      * applied to the INFO blocks as a class). */
@@ -1591,6 +1657,10 @@ void build_menu(int fb_w, int fb_h)
     ImGui::PopFont();
     ImGui::EndChild();
     ImGui::PopStyleVar();
+    if (graffiti) {
+        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor(4);
+    }
     ImGui::PopStyleColor(2);
     if (focused_now >= 0) {
         g_focus_row = focused_now;
@@ -1601,6 +1671,7 @@ void build_menu(int fb_w, int fb_h)
     ImGui::PushStyleColor(ImGuiCol_ChildBg, graffiti ? kHkStrip : kHelpFace);
     ImGui::PushStyleColor(ImGuiCol_Border, graffiti ? kHkInk : kRowsEdge);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * u, 12.0f * u));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, graffiti ? 0.0f : ImGui::GetStyle().ChildRounding);
     ImGui::BeginChild("##help", ImVec2(0.0f, body_h), ImGuiChildFlags_Borders);
     ImGui::PushFont(nullptr, 15.0f * u);  // the pane speaks a step quieter than the rows
     {
@@ -1687,12 +1758,33 @@ void build_menu(int fb_w, int fb_h)
     }
     ImGui::PopFont();
     ImGui::EndChild();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(2);
 
     /* ── The footer: a chip per key, its job after it ── */
     {
         auto chip = [&](const char *key, const char *label, ImVec4 bg, ImVec4 fg) {
+            if (graffiti) {
+                /* v4, skin off: the key as a HUD tile (corners cut,
+                 * keylined), drawn over a plate that only holds the
+                 * place, and its job in the HUD's white. */
+                const ImVec2 kp = ImGui::GetCursorScreenPos();
+                const float kw = ImGui::CalcTextSize(key).x + 12.0f * u, kh = 26.0f * u;
+                ImGui::Dummy(ImVec2(kw, kh));
+                ImVec2 t[6];
+                const int n = hk_cut(t, kp.x, kp.y, kw - 2.0f * u, kh, 2.0f * u, 4.0f * u);
+                wdl->AddConvexPolyFilled(t, n, u32(bg));
+                /* A black key on the black strip needs the value
+                 * tiles' grey edge to show at all. */
+                if (bg.x == kHkStrip.x && bg.y == kHkStrip.y && bg.z == kHkStrip.z)
+                    wdl->AddPolyline(t, n, u32(kHkEmpty), ImDrawFlags_Closed, 1.2f * u);
+                wdl->AddText(ImVec2(kp.x + 7.0f * u, kp.y + (kh - ImGui::GetTextLineHeight()) * 0.5f), u32(fg), key);
+                ImGui::SameLine(0.0f, 6.0f * u);
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (kh - ImGui::GetTextLineHeight()) * 0.5f);
+                ImGui::TextColored(kHkWhite, "%s", label);
+                ImGui::SameLine(0.0f, 16.0f * u);
+                return;
+            }
             plate(key, ImVec2(ImGui::CalcTextSize(key).x + 12.0f * u, 26.0f * u), bg, fg);
             ImGui::SameLine(0.0f, 6.0f * u);
             ImGui::TextColored(kFoot, "%s", label);
@@ -1711,7 +1803,15 @@ void build_menu(int fb_w, int fb_h)
              * top edge. Skin off keeps the hairline exactly. */
             ImVec2 fp = ImGui::GetCursorScreenPos();
             float fw = ImGui::GetContentRegionAvail().x;
-            if (dk_menu_skin_ok())
+            if (graffiti) {
+                /* v4: the key line on the HUD's black strip, leaning
+                 * as every HUD strip does, in place of the game's teal
+                 * panel art (skin) or the hairline (skin off). */
+                ImVec2 bar[4];
+                const float bh = 7.0f * u + 26.0f * u + 5.0f * u;
+                hk_para(bar, fp.x - 10.0f * u, fp.y - 3.0f * u, fw + 14.0f * u, bh, 6.0f * u);
+                wdl->AddConvexPolyFilled(bar, 4, u32(kHkStrip));
+            } else if (dk_menu_skin_ok())
                 dk_menu_draw_panel_wash(wdl, ImVec2(fp.x - 10.0f * u, fp.y - 3.0f * u),
                                         ImVec2(fp.x + fw + 10.0f * u, fp.y + 7.0f * u + 24.0f * u + 5.0f * u),
                                         0.35f, 10.0f * u);
@@ -1748,7 +1848,7 @@ void build_menu(int fb_w, int fb_h)
                 x += ih;
             };
             auto job = [&](const char *label) {
-                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(kFootBright), label);
+                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(graffiti ? kHkWhite : kFootBright), label);
                 x += 6.0f * u + ImGui::CalcTextSize(label).x + 16.0f * u;
             };
             /* Drawn pictogram chips (build I): no D-pad pictogram
@@ -1764,7 +1864,10 @@ void build_menu(int fb_w, int fb_h)
                 if (graffiti) {
                     ImVec2 kp[6];
                     const int n = hk_cut(kp, kx, fp0.y, kw - 2.0f * u, ih, 2.0f * u, 4.0f * u);
-                    hk_shape(wdl, kp, n, 1.3f * u, kHkStrip, kHkStrip, false);
+                    /* v4: on the footer's black strip the key is ink
+                     * with the value tiles' grey edge, or it vanishes. */
+                    wdl->AddConvexPolyFilled(kp, n, u32(kHkInk));
+                    wdl->AddPolyline(kp, n, u32(kHkEmpty), ImDrawFlags_Closed, 1.2f * u);
                     return;
                 }
                 wdl->AddRectFilled(ImVec2(kx, fp0.y), ImVec2(kx + kw, fp0.y + ih), u32(kKeyFace), round);
@@ -1817,24 +1920,26 @@ void build_menu(int fb_w, int fb_h)
              * plus the words. */
             if (g_focus_row >= 0 && g_focus_row < pg.nrows && rows[g_focus_row].kind == DK_R_SLIDER) {
                 tile(DK_SPR_TILE_A);
-                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(kFootBright), "+ DPAD: FINE STEP");
+                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(graffiti ? kHkWhite : kFootBright), "+ DPAD: FINE STEP");
                 x += 6.0f * u + ImGui::CalcTextSize("+ DPAD: FINE STEP").x + 16.0f * u;
             }
             ImGui::Dummy(ImVec2(0.0f, ih));
         } else {
-            chip("DPAD", "MOVE", kKeyFace, kKeyText);
-            chip("A", "SELECT", kCyan, kInk);
-            chip("B", "BACK", kMagenta, kInk);
-            chip("L R", "TABS", kKeyFace, kKeyText);
-            if (jump_strip) chip("ZL ZR", "SECTIONS", kKeyFace, kKeyText);
+            /* GRAFFITI: A is the HUD's yellow (the player's own act),
+             * every other key its black with white letters. */
+            chip("DPAD", "MOVE", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
+            chip("A", "SELECT", graffiti ? kHkYelT : kCyan, graffiti ? kHkInk : kInk);
+            chip("B", "BACK", graffiti ? kHkStrip : kMagenta, graffiti ? kHkWhite : kInk);
+            chip("L R", "TABS", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
+            if (jump_strip) chip("ZL ZR", "SECTIONS", kHkStrip, kHkWhite);  /* only GRAFFITI has the strip */
             /* The button that opens and closes the menu itself (Minus:
              * a tap, a half-second hold, or L+R+Minus -- xinput_device.c's
              * menu_button_tick). Display only, like the other chips. */
-            chip("-", "CLOSE", kKeyFace, kKeyText);
+            chip("-", "CLOSE", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
             /* The fine step's footer name, shown while a slider
              * row holds the focus (build I). */
             if (g_focus_row >= 0 && g_focus_row < pg.nrows && rows[g_focus_row].kind == DK_R_SLIDER)
-                chip("A + DPAD", "FINE STEP", kKeyFace, kKeyText);
+                chip("A + DPAD", "FINE STEP", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
         }
         ImGui::PopFont();
     }
@@ -1865,6 +1970,14 @@ void build_menu(int fb_w, int fb_h)
                                 ImGuiCond_Appearing);
         ImGui::SetNextWindowSize(ImVec2(g_choice_w, 0.0f), ImGuiCond_Appearing);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * u, 10.0f * u));
+        /* v4: the list as a HUD strip, square and edged in the empty
+         * grey, the current pick on the yellow (popped below). */
+        if (graffiti) {
+            ImGui::PushStyleColor(ImGuiCol_PopupBg, kHkStrip);
+            ImGui::PushStyleColor(ImGuiCol_Border, kHkEmpty);
+            ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f * u);
+        }
         if (ImGui::BeginPopup("dkchoice")) {
             ImGui::PushFont(nullptr, 17.0f * u);
             const unsigned flags = dk_menu_row_flags(r);
@@ -1877,8 +1990,8 @@ void build_menu(int fb_w, int fb_h)
             for (int j = 0; j < nc; j++) {
                 bool sel = j == cur;
                 if (sel) {
-                    ImGui::PushStyleColor(ImGuiCol_Header, kOrange);
-                    ImGui::PushStyleColor(ImGuiCol_Text, kInk);
+                    ImGui::PushStyleColor(ImGuiCol_Header, graffiti ? kHkYelT : kOrange);
+                    ImGui::PushStyleColor(ImGuiCol_Text, graffiti ? kHkInk : kInk);
                 }
                 if (ImGui::Selectable(r->choices[j], sel)) {
                     r->set(r->arg, j);
@@ -1904,6 +2017,10 @@ void build_menu(int fb_w, int fb_h)
             g_choice_row = -1;
             g_choice_fresh = false;
         }
+        if (graffiti) {
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor(2);
+        }
         ImGui::PopStyleVar();
     }
 
@@ -1922,6 +2039,15 @@ void build_menu(int fb_w, int fb_h)
                                     ImVec2(0.0f, 0.5f));
             ImGui::SetNextWindowSize(ImVec2(mw, 0.0f), ImGuiCond_Appearing);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f * u, 16.0f * u));
+            /* v4: the dialog in the HUD's terms -- the black strip,
+             * square, the caution stripe in its danger red, the title
+             * and the confirm on its yellow (popped below). */
+            if (graffiti) {
+                ImGui::PushStyleColor(ImGuiCol_PopupBg, kHkStrip);
+                ImGui::PushStyleColor(ImGuiCol_Border, kHkEmpty);
+                ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+            }
             if (ImGui::BeginPopupModal("dkmodal", nullptr,
                                        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
@@ -1939,14 +2065,15 @@ void build_menu(int fb_w, int fb_h)
                             if (x1 > x0)
                                 dl->AddRectFilled(ImVec2(p.x + x0, p.y + row2 * bh),
                                                   ImVec2(p.x + x1, p.y + (row2 + 1) * bh),
-                                                  u32(k % 2 == 0 ? kOrange : kHazardInk));
+                                                  u32(k % 2 == 0 ? (graffiti ? kHkRed : kOrange) : kHazardInk));
                         }
                     }
                     ImGui::Dummy(ImVec2(w, 2.0f * bh + 10.0f * u));
                 }
                 {
                     const char *t = dk_menu_modal_title();
-                    plate(t, ImVec2(ImGui::CalcTextSize(t).x + 16.0f * u, 30.0f * u), kOrange, kInk);
+                    plate(t, ImVec2(ImGui::CalcTextSize(t).x + 16.0f * u, 30.0f * u),
+                          graffiti ? kHkYelT : kOrange, graffiti ? kHkInk : kInk);
                 }
                 ImGui::Dummy(ImVec2(0.0f, 8.0f * u));
                 ImGui::TextWrapped("%s", dk_menu_modal_body());
@@ -1954,10 +2081,11 @@ void build_menu(int fb_w, int fb_h)
                 const char *ok = action == DK_ACT_CHEAT_WARNING ? "A  I UNDERSTAND" : "A  CONFIRM";
                 const char *no = action == DK_ACT_CHEAT_WARNING ? "B  GO BACK" : "B  CANCEL";
                 bool close = false;
-                ImGui::PushStyleColor(ImGuiCol_Button, kOrange);
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kOrange);
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, kOrange);
-                ImGui::PushStyleColor(ImGuiCol_Text, kInk);
+                const ImVec4 okf = graffiti ? kHkYelT : kOrange;
+                ImGui::PushStyleColor(ImGuiCol_Button, okf);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, okf);
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, okf);
+                ImGui::PushStyleColor(ImGuiCol_Text, graffiti ? kHkInk : kInk);
                 if (ImGui::Button(ok, ImVec2(ImGui::CalcTextSize(ok).x + 20.0f * u, 34.0f * u))) {
                     dk_menu_modal_confirm();
                     close = true;
@@ -1972,10 +2100,10 @@ void build_menu(int fb_w, int fb_h)
                 float no_w = ImGui::CalcTextSize(no).x + 20.0f * u;
                 ImGui::SameLine(0.0f, 0.0f);
                 ImGui::SetCursorPosX(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - no_w);
-                ImGui::PushStyleColor(ImGuiCol_Button, kChipFace);
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kActFace);
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, kChipFace);
-                ImGui::PushStyleColor(ImGuiCol_Text, kMagenta);
+                ImGui::PushStyleColor(ImGuiCol_Button, graffiti ? kHkInk : kChipFace);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, graffiti ? kHkEmpty : kActFace);
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, graffiti ? kHkInk : kChipFace);
+                ImGui::PushStyleColor(ImGuiCol_Text, graffiti ? kHkWhite : kMagenta);
                 if (ImGui::Button(no, ImVec2(no_w, 34.0f * u))) {
                     dk_menu_modal_cancel();
                     close = true;
@@ -2010,6 +2138,10 @@ void build_menu(int fb_w, int fb_h)
                  * it, so it opens again next frame instead of
                  * staying armed and invisible for good. */
                 g_modal_shown = DK_ACT_NONE;
+            }
+            if (graffiti) {
+                ImGui::PopStyleVar(2);
+                ImGui::PopStyleColor(2);
             }
             ImGui::PopStyleVar();
         } else {
