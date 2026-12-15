@@ -41,7 +41,10 @@ so expect bugs in later areas. Open issues and the testing setup are in the
 - **In-game menu.** Hold or tap Minus (or press L+R and Minus together) for
   seven pages: Display, Graphics, Controller, Cheats, Music, Developer and
   Info, with help text for the selected row. Choices are saved and survive
-  restarts unless a row says it lasts one session.
+  restarts unless a row says it lasts one session. Display also sets the
+  menu's own look: CLASSIC, or GRAFFITI, drawn in the Remade HUD's design,
+  with a JUMP strip on long pages whose sections ZL and ZR step between
+  (`RECOMP_MENU_LOOK=classic|graffiti` in `options.txt`).
 - **Picture.** Widescreen stretch (on by default), true widescreen or the
   original 4:3, internal resolution from 1x to 4x, anisotropic filtering,
   a frame rate counter, and optional CRT, vignette, anti-aliasing and
