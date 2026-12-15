@@ -302,6 +302,9 @@ write_default_options() {
         "# fences get above scale=1, at a little memory. The Graphics" \
         "# page's SMOOTH CUT-OUT EDGES row. Read at start." \
         "RECOMP_DK_DXT_FIX=0" \
+        "# HUD style (experimental), the Graphics page's HUD STYLE row:" \
+        "# 0 = CLASSIC, the game's own; 1 = REFINED; 2 = REMADE." \
+        "RECOMP_DK_HUD=0" \
         "" \
         "# Frame rate cap: 60 as on the Xbox. 0 removes the cap (testing only)." \
         "fps=60" \

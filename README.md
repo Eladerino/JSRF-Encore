@@ -48,7 +48,13 @@ so expect bugs in later areas. Open issues and the testing setup are in the
   sharpening filters, all off by default. Smooth Cut-out Edges (off by
   default) removes the dark outline leaves and fences can get above 1x.
   Show Area Names puts a short banner up naming each area as you start
-  skating in it (on by default; off is the game as it shipped).
+  skating in it (on by default; off is the game as it shipped). HUD STYLE
+  (experimental) picks Classic (the game's own, the default), Refined (its
+  health bar, cans and speed meter redrawn clean in the same places) or
+  Remade (a new layout). Both redrawn styles are drawn by the port, not
+  taken from the game, and only replace a piece once your options say where
+  your copy of the game draws it; nothing learned from the game ships with
+  the port.
 - **Camera.** The right-stick camera eases back when you let go, with an
   option to hold its view, an option to keep the follow camera out of walls,
   and the Xbox's graffiti camera cuts on by default. Controller also has a

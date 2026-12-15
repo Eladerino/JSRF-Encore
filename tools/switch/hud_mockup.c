@@ -1,0 +1,217 @@
+/* A still of the Remade HUD, drawn by the same kit the game uses
+ * (src/nv2a_dk/dk_hudkit.c), so the style can be judged without a console.
+ * The backdrop is flat stand-in shapes (sky, blocks of city, a road), not
+ * a game capture: no game material goes into these images.
+ *
+ *   cc -O2 -Isrc/nv2a_dk -o hud_mockup tools/switch/hud_mockup.c \
+ *      src/nv2a_dk/dk_hudkit.c -lm
+ *   ./hud_mockup out.ppm [scene] [width height]
+ *
+ * Scenes: play (default: a combo running, a boost ready), boost (boosting,
+ * low health just after a hit, few cans, every tag done), race (position,
+ * laps and timer, a graffiti soul found), wired (only what the port
+ * catches today), specimen (the lettering and icons large).
+ * Writes a binary PPM; any image tool turns it into a PNG. */
+#include "dk_hudkit.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* 3x3 samples a pixel by default: enough to judge the edges' look. The
+ * console draws the HUD with one sample a pixel (no MSAA on the present
+ * pass), so HUD_MOCKUP_SS=1 shows the edges as the game will. */
+static int SS = 3;
+
+static int W, H;
+static uint8_t *img;    /* W*SS x H*SS, RGB */
+
+static void put(int x, int y, uint32_t c)
+{
+    uint8_t *p = img + ((size_t)y * W * SS + x) * 3;
+    unsigned a = c >> 24, r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+    p[0] = (uint8_t)((r * a + p[0] * (255 - a)) / 255);
+    p[1] = (uint8_t)((g * a + p[1] * (255 - a)) / 255);
+    p[2] = (uint8_t)((b * a + p[2] * (255 - a)) / 255);
+}
+
+static float edge(float ax, float ay, float bx, float by, float px, float py)
+{
+    return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+}
+
+/* Colour is interpolated by the barycentric weights, as the GPU does. */
+static void raster(const HkVert *v)
+{
+    float x0 = v[0].x * SS, y0 = v[0].y * SS, x1 = v[1].x * SS, y1 = v[1].y * SS;
+    float x2 = v[2].x * SS, y2 = v[2].y * SS;
+    float area = edge(x0, y0, x1, y1, x2, y2);
+    int minx, maxx, miny, maxy, x, y, ch;
+    if (fabsf(area) < 1e-6f)
+        return;
+    minx = (int)floorf(fminf(x0, fminf(x1, x2))); maxx = (int)ceilf(fmaxf(x0, fmaxf(x1, x2)));
+    miny = (int)floorf(fminf(y0, fminf(y1, y2))); maxy = (int)ceilf(fmaxf(y0, fmaxf(y1, y2)));
+    if (minx < 0) minx = 0;
+    if (miny < 0) miny = 0;
+    if (maxx > W * SS - 1) maxx = W * SS - 1;
+    if (maxy > H * SS - 1) maxy = H * SS - 1;
+    for (y = miny; y <= maxy; y++)
+        for (x = minx; x <= maxx; x++) {
+            float px = x + 0.5f, py = y + 0.5f;
+            float w0 = edge(x1, y1, x2, y2, px, py) / area;
+            float w1 = edge(x2, y2, x0, y0, px, py) / area;
+            float w2 = edge(x0, y0, x1, y1, px, py) / area;
+            uint32_t c = 0;
+            if (w0 < 0 || w1 < 0 || w2 < 0)
+                continue;
+            for (ch = 0; ch < 4; ch++) {
+                float f = w0 * ((v[0].col >> (8 * ch)) & 255) + w1 * ((v[1].col >> (8 * ch)) & 255)
+                        + w2 * ((v[2].col >> (8 * ch)) & 255);
+                c |= (uint32_t)(f + 0.5f) << (8 * ch);
+            }
+            put(x, y, c);
+        }
+}
+
+static void fill_rect(int x0, int y0, int x1, int y1, uint32_t c)
+{
+    int x, y;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > W * SS) x1 = W * SS;
+    if (y1 > H * SS) y1 = H * SS;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++)
+            put(x, y, c);
+}
+
+/* A cel-shaded stand-in city: a teal sky, two rows of flat-lit blocks with
+ * a lit face and a shaded face, windows as bands, then a road. Busy and
+ * bright enough to show how the HUD holds up against a real scene. */
+static void backdrop(int dark)
+{
+    int x, y, i;
+    const int WS = W * SS, HS = H * SS;
+    srand(11);
+    for (y = 0; y < HS; y++) {
+        float t = (float)y / HS;
+        uint8_t r = (uint8_t)(255 * (dark ? 0.10f + 0.10f * t : 0.42f + 0.10f * t));
+        uint8_t g = (uint8_t)(255 * (dark ? 0.20f + 0.12f * t : 0.66f - 0.04f * t));
+        uint8_t b = (uint8_t)(255 * (dark ? 0.22f + 0.05f * t : 0.62f - 0.18f * t));
+        for (x = 0; x < WS; x++) {
+            uint8_t *p = img + ((size_t)y * WS + x) * 3;
+            p[0] = r; p[1] = g; p[2] = b;
+        }
+    }
+    for (i = 0; i < 56; i++) {
+        int far = i < 30, bw = (rand() % 150 + 70) * WS / 1920;
+        int bx = rand() % WS - bw / 2, bh = (rand() % (far ? 460 : 340) + 140) * HS / 1080;
+        int top = (int)(HS * (far ? 0.66f : 0.78f)) - bh, side = bw / 4, wy;
+        uint32_t lit = far ? (dark ? 0xFF4A5A3Au : 0xFF6E9C8Au) : (dark ? 0xFF2E3E2Au : 0xFF4E7C5Cu);
+        uint32_t shade = far ? (dark ? 0xFF2E3A26u : 0xFF4E7262u) : (dark ? 0xFF1C2818u : 0xFF33563Cu);
+        uint32_t win = dark ? 0xC060D8F0u : 0x9030483Cu;
+        fill_rect(bx, top, bx + bw - side, HS, lit);
+        fill_rect(bx + bw - side, top, bx + bw, HS, shade);
+        fill_rect(bx - 2 * SS, top - 2 * SS, bx + bw + 2 * SS, top, 0xFF18201Au);
+        for (wy = top + 12 * SS; wy < HS; wy += 26 * SS * H / 1080)
+            fill_rect(bx + 8 * SS, wy, bx + bw - side - 8 * SS, wy + 7 * SS * H / 1080, win);
+    }
+    fill_rect(0, (int)(HS * 0.80f), WS, HS, dark ? 0xFF3A4436u : 0xFF5A6E64u);
+    for (x = -WS / 2; x < WS; x += WS / 10)
+        fill_rect(x + (int)(HS * 0.10f), (int)(HS * 0.80f), x + (int)(HS * 0.10f) + 4 * SS, HS,
+                  0xFF404A42u);
+}
+
+static void state_for(HkState *s, const char *scene)
+{
+    memset(s, 0, sizeof *s);
+    s->group = ',';
+    s->show_health = 1; s->health = 0.70f; s->health_trail = 0.70f;
+    s->show_cans = 1;   s->cans = 23; s->cans_cap = 30;
+    s->show_speed = 1;  s->speed = 0.6f;
+    s->show_score = 1;  s->score = 118520;
+    s->show_combo = 1;  s->combo_points = 1250; s->combo_mult = 4; s->tricks = 7;
+    s->show_tags = 1;   s->tags_done = 5; s->tags_total = 16;
+    s->show_area = 1;   strcpy(s->area, "SHIBUYA TERMINAL");
+    if (!strcmp(scene, "boost")) {
+        s->health = 0.18f; s->health_trail = 0.36f;
+        s->cans = 6;
+        s->speed = 1.0f; s->boosting = 1;
+        s->show_combo = 0; s->score = 220040;
+        s->tags_done = 16;
+        strcpy(s->area, "99TH STREET");
+    } else if (!strcmp(scene, "race")) {
+        s->show_race = 1; s->race_pos = 2; s->lap = 2; s->laps = 3;
+        s->show_timer = 1; s->timer_s = 165.40f;
+        s->show_tags = 0; s->show_area = 0;
+        s->cans = 30;
+        s->show_soul = 1; s->soul_no = 34;
+    } else if (!strcmp(scene, "wired")) {
+        /* What the port catches today (health, cans with their cap, speed);
+         * everything else stays the game's own until a logging run proves
+         * its values. */
+        s->show_score = s->show_combo = s->show_tags = s->show_area = 0;
+    }
+}
+
+int main(int argc, char **argv)
+{
+    static HkVert verts[8 * HK_MAX_VERTS];     /* the specimen sheet is big */
+    HkBuf b = { verts, 0, HK_MAX_VERTS, 0 };
+    HkState s;
+    const char *scene = argc > 2 ? argv[2] : "play";
+    FILE *f;
+    int i, x, y;
+    if (argc < 2) {
+        fprintf(stderr, "usage: %s out.ppm [play|boost|race|wired|specimen|refined[-boost|-race|-wired]] [width height]\n", argv[0]);
+        return 2;
+    }
+    if (getenv("HUD_MOCKUP_SS")) {
+        SS = atoi(getenv("HUD_MOCKUP_SS"));
+        if (SS < 1 || SS > 8) SS = 3;
+    }
+    W = argc > 4 ? atoi(argv[3]) : 1920;
+    H = argc > 4 ? atoi(argv[4]) : 1080;
+    img = (uint8_t *)malloc((size_t)W * SS * H * SS * 3);
+    if (!img)
+        return 1;
+    if (!strcmp(scene, "specimen")) {
+        b.cap = 8 * HK_MAX_VERTS;
+        backdrop(1);
+        hk_draw_specimen(&b, (float)W, (float)H);
+    } else if (!strncmp(scene, "refined", 7)) {
+        /* refined, refined-boost, refined-race, refined-wired: the same
+         * scenes in the Refined style. */
+        const char *base = scene[7] == '-' ? scene + 8 : "play";
+        backdrop(!strcmp(base, "race"));
+        state_for(&s, base);
+        hk_draw_refined(&b, &s, (float)W, (float)H);
+    } else {
+        backdrop(!strcmp(scene, "race"));
+        state_for(&s, scene);
+        hk_draw(&b, &s, (float)W, (float)H);
+    }
+    for (i = 0; i + 2 < b.n; i += 3)
+        raster(&b.v[i]);
+    fprintf(stderr, "%d triangles, %d dropped\n", b.n / 3, b.dropped);
+
+    f = fopen(argv[1], "wb");
+    if (!f)
+        return 1;
+    fprintf(f, "P6\n%d %d\n255\n", W, H);
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) {
+            unsigned acc[3] = { 0, 0, 0 };
+            int sx, sy, c;
+            for (sy = 0; sy < SS; sy++)
+                for (sx = 0; sx < SS; sx++)
+                    for (c = 0; c < 3; c++)
+                        acc[c] += img[((size_t)(y * SS + sy) * W * SS + x * SS + sx) * 3 + c];
+            for (c = 0; c < 3; c++)
+                fputc((int)(acc[c] / (SS * SS)), f);
+        }
+    fclose(f);
+    free(img);
+    return 0;
+}

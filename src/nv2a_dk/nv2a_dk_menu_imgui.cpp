@@ -38,6 +38,7 @@
 #include "nv2a_dk_menu.h"
 #include "nv2a_dk_menu_skin.h"
 #include "nv2a_dk_menu_state.h"
+#include "dk_hudkit.h"
 
 #if defined(XBOXRECOMP_DK_MENU)
 
@@ -1432,6 +1433,11 @@ static void np_upper(char *dst, size_t n, const char *src)
     dst[i] = 0;
 }
 
+/* Left edge of a redrawn HUD's top-right block this frame (0: none drawn).
+ * hud_style_draw sets it before the banner lays out, so the banner can
+ * stay clear of pieces that are not where the game's own bar was. */
+static float s_hud_top_x;
+
 static void now_playing_update(int fb_w, int fb_h, int draw)
 {
     char abuf[96], tbuf[192];
@@ -1458,6 +1464,13 @@ static void now_playing_update(int fb_w, int fb_h, int draw)
     float y0 = 0.0041667f * H;
     int two = s_npui.artist[0] != 0;
     float bh = (two ? 56.0f : 34.0f) * s;
+    /* A redrawn HUD puts its health bar higher, in the band this panel
+     * uses, and the panel (on the foreground list) would cover it: end
+     * the panel just short of that block instead. */
+    if (s_hud_top_x > 0.0f && x1 > s_hud_top_x - 8.0f * s) {
+        x1 = s_hud_top_x - 8.0f * s;
+        x0 = x1 - 0.29375f * W;
+    }
     float pad = 14.0f * s;
     float ink_t = 18.0f * s, ink_a = 11.0f * s;
     float speed = 230.0f * s;
@@ -1609,6 +1622,76 @@ void dk_imgui_menu_warm(void)
     }
 }
 
+/* ---- The HUD styles --------------------------------------------------------
+ * HUD STYLE REFINED or REMADE: the pieces the port caught the game drawing
+ * this moment (port/recomp_manual.c, which also left the originals out),
+ * redrawn by dk_hudkit.c as one run of untextured triangles (the font
+ * atlas' white texel) on the background list, so the HUD costs one draw
+ * command and sits under any banner. Weak, so a build without the port's
+ * half links and draws nothing. */
+extern "C" {
+__attribute__((weak)) int xbox_hud_style(void);
+__attribute__((weak)) void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed,
+                                         int *boosting);
+}
+
+static int hud_pending(void)
+{
+    int show[3] = { 0, 0, 0 }, cans, cap, boosting;
+    float hp, speed;
+    if (!xbox_hud_style || !xbox_hud_read || !xbox_hud_style())
+        return 0;
+    xbox_hud_read(show, &hp, &cans, &cap, &speed, &boosting);
+    return show[0] || show[1] || show[2];
+}
+
+static void hud_style_draw(int fb_w, int fb_h, float dt)
+{
+    static HkVert verts[HK_MAX_VERTS];
+    /* A hit leaves the lost health white for a moment, then it drains:
+     * the trail holds for 0.35 s and falls at a full bar per 0.6 s. */
+    static float trail = 1.0f, hold;
+    HkBuf b = { verts, 0, HK_MAX_VERTS, 0 };
+    HkState s;
+    int show[3] = { 0, 0, 0 }, style, i;
+    s_hud_top_x = 0.0f;
+    if (!xbox_hud_style || !xbox_hud_read || !(style = xbox_hud_style()))
+        return;
+    memset(&s, 0, sizeof s);
+    xbox_hud_read(show, &s.health, &s.cans, &s.cans_cap, &s.speed, &s.boosting);
+    if (s.health >= trail) {
+        trail = s.health;
+        hold = 0.35f;
+    } else if ((hold -= dt) < 0) {
+        trail -= dt / 0.6f;
+        if (trail < s.health) trail = s.health;
+    }
+    s.show_health = show[0]; s.health_trail = trail;
+    s.show_cans = show[1];
+    s.show_speed = show[2];
+    s.group = ',';
+    if (style == 1) hk_draw_refined(&b, &s, float(fb_w), float(fb_h));
+    else            hk_draw(&b, &s, float(fb_w), float(fb_h));
+    if (!b.n)
+        return;
+    {
+        /* The banner's band is the top 1/12 of the frame. */
+        const float band = float(fb_h) / 12.0f;
+        float left = 0.0f;
+        for (i = 0; i < b.n; i++)
+            if (b.v[i].y < band && b.v[i].x > fb_w * 0.5f && (left == 0.0f || b.v[i].x < left))
+                left = b.v[i].x;
+        s_hud_top_x = left;
+    }
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    const ImVec2 uv = ImGui::GetIO().Fonts->TexUvWhitePixel;
+    dl->PrimReserve(b.n, b.n);
+    for (i = 0; i < b.n; i++) {
+        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx));
+        dl->PrimWriteVtx(ImVec2(b.v[i].x, b.v[i].y), uv, b.v[i].col);
+    }
+}
+
 void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
 {
     if (g_broken) return;
@@ -1636,6 +1719,7 @@ void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
     g_hold_r = buttons & DK_MENU_RIGHT ? g_hold_r + io.DeltaTime : 0.0f;
     feed_input(io, buttons);
     ImGui::NewFrame();
+    hud_style_draw(fb_w, fb_h, io.DeltaTime);
     build_menu(fb_w, fb_h);
     /* The banner's clock runs while the menu is open, but the menu's
      * own panel owns the top of the screen: advance, do not draw. */
@@ -1655,7 +1739,7 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
         unsigned seq = dk_menu_nowplaying_poll(abuf, sizeof abuf,
                                                tbuf, sizeof tbuf);
         if (!s_npui.active && (!seq || seq == s_npui.seen)
-         && !area_pending()) return;
+         && !area_pending() && !hud_pending()) return;
     }
     ImGuiIO &io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(fb_w), float(fb_h));
@@ -1673,6 +1757,7 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
         s_last_t = now;
     }
     ImGui::NewFrame();
+    hud_style_draw(fb_w, fb_h, io.DeltaTime);
     now_playing_update(fb_w, fb_h, 1);
     area_banner_update(fb_w, fb_h, 1);
     ImGui::Render();
