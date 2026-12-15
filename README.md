@@ -47,6 +47,8 @@ so expect bugs in later areas. Open issues and the testing setup are in the
   a frame rate counter, and optional CRT, vignette, anti-aliasing and
   sharpening filters, all off by default. Smooth Cut-out Edges (off by
   default) removes the dark outline leaves and fences can get above 1x.
+  Show Area Names puts a short banner up naming each area as you start
+  skating in it (on by default; off is the game as it shipped).
 - **Camera.** The right-stick camera eases back when you let go, with an
   option to hold its view, an option to keep the follow camera out of walls,
   and the Xbox's graffiti camera cuts on by default. Controller also has a
