@@ -1560,16 +1560,17 @@ void dk_imgui_menu_warm(void)
  * half links and draws nothing. */
 extern "C" {
 __attribute__((weak)) int xbox_hud_style(void);
-__attribute__((weak)) void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed);
+__attribute__((weak)) void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed,
+                                         int *boosting);
 }
 
 static int hud_pending(void)
 {
-    int show[3] = { 0, 0, 0 }, cans, cap;
+    int show[3] = { 0, 0, 0 }, cans, cap, boosting;
     float hp, speed;
     if (!xbox_hud_style || !xbox_hud_read || !xbox_hud_style())
         return 0;
-    xbox_hud_read(show, &hp, &cans, &cap, &speed);
+    xbox_hud_read(show, &hp, &cans, &cap, &speed, &boosting);
     return show[0] || show[1] || show[2];
 }
 
@@ -1586,7 +1587,7 @@ static void hud_style_draw(int fb_w, int fb_h, float dt)
     if (!xbox_hud_style || !xbox_hud_read || !(style = xbox_hud_style()))
         return;
     memset(&s, 0, sizeof s);
-    xbox_hud_read(show, &s.health, &s.cans, &s.cans_cap, &s.speed);
+    xbox_hud_read(show, &s.health, &s.cans, &s.cans_cap, &s.speed, &s.boosting);
     if (s.health >= trail) {
         trail = s.health;
         hold = 0.35f;
@@ -1597,10 +1598,6 @@ static void hud_style_draw(int fb_w, int fb_h, float dt)
     s.show_health = show[0]; s.health_trail = trail;
     s.show_cans = show[1];
     s.show_speed = show[2];
-    /* The meter sits at its top while a boost runs (ReJet's notes on the
-     * PAL game; to be confirmed on the US disc), so a full meter is the
-     * boost's colour. */
-    s.boosting = s.speed >= 0.999f;
     s.group = ',';
     if (style == 1) hk_draw_refined(&b, &s, float(fb_w), float(fb_h));
     else            hk_draw(&b, &s, float(fb_w), float(fb_h));
