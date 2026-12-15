@@ -21,6 +21,12 @@ generates from the XBE — is **not** here and will not be: it is derived from a
 copyrighted binary. It is produced on your machine, from your own disc, by the
 pipeline in `tools/`.
 
+`shader_seed.py` puts the shader states from your own play (each machine's
+`shaders/states-v1.dat`) into a `shader_seed.dat` for the OpenGL renderer to
+build ahead on a first start. Those records are the game's own shader
+programs, so the repository carries no seed and `.gitignore` keeps one out;
+a local build picks one up if you make it. Deko3D builds never use it.
+
 `CMakeLists.txt` here builds the game from this repository once the generated
 code is in `port/recomp/gen` (see the main README), and stamps it with the
 version of the git tag the tree is at.

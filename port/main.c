@@ -729,7 +729,8 @@ static int host_main(void)
         /* The shaders the game draws with, collected by playing it, for the
          * renderer to build ahead (src/nv2a_gl/nv2a_gl.c, seed_import; the
          * bytes are port/shader_seed.dat, made into shader_seed.c by
-         * port/CMakeLists.txt). */
+         * port/CMakeLists.txt). The repository carries no seed, so unless
+         * a local build adds one this hands over an empty list. */
         extern const unsigned char jsrf_shader_seed[];
         extern const size_t jsrf_shader_seed_len;
         extern void nv2a_set_shader_seed(const void *data, size_t len);
