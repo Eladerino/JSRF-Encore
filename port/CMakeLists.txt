@@ -557,7 +557,7 @@ if(SWITCH)
     nx_generate_nacp(
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/jsrf_recomp.nacp"
         NAME "JSRF Encore"
-        AUTHOR "Eladerino & JuMatt"
+        AUTHOR "Eladerino"
         VERSION "${JSRF_DISPLAY_VERSION}")
     # The icon is part of the distributed .nro, so it has to be art we
     # own: port/switch/icon.jpg is our own drawing (source in
