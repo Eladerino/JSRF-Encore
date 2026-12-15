@@ -13828,9 +13828,12 @@ const Nv2aGfx *nv2a_gfx_metal(void) { return NULL; }
  * So what each program was translated from is kept as well (the "states" of
  * nv2a_shader_cache.h: its combiner state, and its vertex program's microcode
  * or fixed-function description, with the blend recipes it was drawn with),
- * which is the same on every platform and for every translator. The engine
- * carries a list of them made by playing through the game (port/shader_seed.dat,
- * handed over by nv2a_set_shader_seed), and each machine keeps its own. At
+ * which is the same on every platform and for every translator. Each machine
+ * keeps its own, and the engine can carry a list made by playing through the
+ * game (port/shader_seed.dat, handed over by nv2a_set_shader_seed). The
+ * repository ships no such list, since its records are the game's own shader
+ * programs; a local build can carry one made from its builder's own play
+ * (port/shader_seed.py), and without one the list is empty. At
  * start, every state that this backend's cache does not have yet is translated
  * and added to it -- once per list and translator, as states-<tag>.done says --
  * and the backend builds them ahead, as it does the programs of earlier runs:

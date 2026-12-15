@@ -419,10 +419,23 @@ endif()
 # shaders the game draws with, collected by playing it, carried in the engine
 # as bytes made from port/shader_seed.dat at configure time -- none without it.
 # Only rewritten when it changes, so a reconfigure does not rebuild it.
+#
+# The repository no longer carries a shader_seed.dat: its records are the
+# game's own shader programs (vertex microcode and combiner states), so they
+# are the game's material, not ours to publish. Anyone can still make one
+# from their own play with port/shader_seed.py and drop it here for a local
+# build; .gitignore keeps it out of commits. A Deko3D build never reads the
+# seed (it builds its shaders from the player's default.xbe; see
+# src/kernel/nv2a_host_api_dk.c), so it leaves the bytes out even when the
+# file is there.
 set(JSRF_SEED_DAT "${CMAKE_CURRENT_SOURCE_DIR}/shader_seed.dat")
 set(JSRF_SEED_C "${CMAKE_CURRENT_BINARY_DIR}/shader_seed.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JSRF_SEED_DAT}")
-if(EXISTS "${JSRF_SEED_DAT}")
+if(XBOXRECOMP_DEKO3D)
+    set(_jsrf_seed_len 0)
+    set(_jsrf_seed_bytes "0")
+    message(STATUS "Shader seed: none (Deko3D builds its shaders from the XBE)")
+elseif(EXISTS "${JSRF_SEED_DAT}")
     file(READ "${JSRF_SEED_DAT}" _jsrf_seed_hex HEX)
     string(LENGTH "${_jsrf_seed_hex}" _jsrf_seed_n)
     math(EXPR _jsrf_seed_len "${_jsrf_seed_n} / 2")

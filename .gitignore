@@ -12,6 +12,8 @@ tools/abi_analysis/output/
 
 # Game files (user provides their own)
 game_files/
+# A shader seed holds the game's own shader programs (port/CMakeLists.txt)
+port/shader_seed.dat
 *.xbe
 *.iso
 *.xiso
