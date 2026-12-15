@@ -81,18 +81,26 @@ Already working in development builds on real hardware:
   width without seams. Stretch stays the default for now, and true
   widescreen will be an option. Some scenes still need testing, including
   dialogue, split screen and versus.
-- **Wide culling, optional and off by default.** This draws scenery at the
-  far edges of the wider view that the game would otherwise skip. It looks
-  more correct and it costs performance, so it will be your choice.
-- **A new HUD.** The wired core has been captured in game: segmented health,
-  spray can count, speed gauge, and chevron arrows with a BOOST READY plate.
-  The classic HUD remains an option. Score, trick, timer and race pieces are
-  not finished yet, and damage and split screen still need testing.
+- **Wide culling.** A test build drew scenery at the far edges of the wider
+  view that the game would otherwise skip. That extra scenery costs
+  performance. It is planned as an option that is off by default, and the
+  final option still needs its own hardware test.
+- **A new HUD, in part.** On a separate test build, with the stretched
+  picture and the Remade style chosen explicitly, the wired pieces were
+  captured on real hardware: segmented health, spray can count and capacity,
+  speed gauge, and chevron arrows with a BOOST READY plate. The Classic style
+  was checked at the same starting pad. Score, combo, trick, timer, race and
+  soul pieces stay the game's own. Damage, split screen, 4:3, true
+  widescreen and the Refined style were not tested in that flight. The new
+  HUD does not yet work out of the box in a shipped download, so it is not
+  promised here until that is solved and tested on the final build.
 
-![Development capture of the new HUD in game, showing health, 10 of 30 spray cans, chevron arrows and BOOST READY. The frame rate counter was on for testing](docs/images/encore-hud-development.jpg)
+![Real hardware capture from a HUD test build in the stretched picture, showing segmented health, 10 of 30 spray cans, chevron arrows and BOOST READY. The frame rate counter was on for testing](docs/images/encore-hud-development.jpg)
 
-*Development capture, not the current release. The frame rate counter in the
-corner was on for testing.*
+*Real hardware capture from a test build, not the current release. Stretched
+picture, Remade HUD chosen explicitly, frame rate counter on for testing.
+Only the health, cans, gauge and boost pieces are new.*
+
 
 Still being worked on or waiting on a clean hardware test:
 
@@ -105,9 +113,24 @@ Still being worked on or waiting on a clean hardware test:
   affected boot in testing. The final registered test is still owed.
 - **Enemy camera with the graffiti camera off.** A candidate fix is built.
   It still needs a hands on test against enemies before it can ship.
-- **A clean missing game screen, the settings overlay refresh, and rumble.**
-  Desk work and test builds exist. None of these is promised for the next
-  release until it passes on hardware.
+- **The Graffiti settings menu.** The new menu look is approved and a Switch
+  test build exists, using art and fonts loaded at run time from your own
+  copy of the game. Classic remains an option. It has not been captured or
+  graded on hardware yet, so there is no picture of it here yet and it is
+  not in the current release.
+- **A clean missing game screen and rumble.** Test builds exist, but neither
+  has passed the hardware test it needs. Neither is promised for the next
+  release yet.
+
+> **In-game capture coming:** the Graffiti settings menu on real hardware.
+> This space is reserved for that capture. No mockup is shown in its place.
+
+<!-- Overlay capture placeholders. Slot in real hardware captures only,
+     from the graded Graffiti flight, at exactly these paths:
+     docs/images/encore-overlay-graffiti-display.jpg
+     docs/images/encore-overlay-graffiti-graphics.jpg
+     Replace the blockquote above with the images and captions naming the
+     build, picture mode and menu look. Do not use a mockup or host preview. -->
 - **Performance.** Profiling is ongoing. There is no 60 frames a second
   claim here, and no performance number will be added without a verified
   stock clock measurement.
@@ -139,10 +162,9 @@ back them up.
 
 ### Updating
 
-Copy the new `jsrf-unleashed.nro` over the old one. Your settings, saves and
-`options.txt` stay as they are. Extracting the whole zip again also works,
-but it replaces `options.txt` with the release defaults, so keep a copy if
-you changed it.
+Updating means replacing the NRO, unless a release changed other shipped
+files and its notes say so. Copy the new `jsrf-unleashed.nro` over the old
+one. Your settings, saves and `options.txt` stay as they are.
 
 ## Settings
 
@@ -184,20 +206,6 @@ The Switch code is `port/switch/` (launch check, SD card layout, options,
 logging, crash report) and `src/platform/switch_mem.c`, plus `__SWITCH__`
 branches in the shared code. Where the Switch build differs from the
 desktop defaults, the difference is a runtime option.
-
-## Screenshots
-
-The in-game menu, opened with Minus:
-
-![The Info page of the in-game menu, showing the build version](docs/images/menu-file.jpg)
-
-![The Display page of the in-game menu](docs/images/menu-display.jpg)
-
-![The Music page of the in-game menu](docs/images/menu-music.jpg)
-
-![The Developer page of the in-game menu](docs/images/menu-developer.jpg)
-
-![Shibuya Terminal with the frame rate counter on](docs/images/gameplay-fps.jpg)
 
 ## Upstream project
 
