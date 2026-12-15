@@ -76,7 +76,7 @@ static const char *about_text(void)
     SDL_VERSION(&built);
     SDL_GetVersion(&running);
     snprintf(buf, sizeof buf,
-             "JSRF Unleashed NX\n"
+             "JSRF Encore\n"
              "-%s\n\n"
              "About\n"
              "-An unofficial fan port of Jet Set Radio Future\n"

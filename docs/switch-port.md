@@ -39,9 +39,9 @@ stability. Testing detail lives in docs/switch-testing-notes.md.
   renderer remains available with `DEKO3D=OFF tools/switch/build.sh ...`.
 - Deko3D compiles a title-specific shader pack on the console from the user's
   `game/default.xbe`; the pack and recorded shader keys stay under
-  `sdmc:/switch/jsrf-unleashed/`.
+  `sdmc:/switch/jsrf-encore/`.
 - The Deko3D build has its own in-game settings menu: seven pages
-  (File, Display, Graphics, Controller, Cheats, Music, Developer)
+  (Display, Graphics, Controller, Cheats, Music, Developer, Info)
   opened with Minus. Choices are kept in the settings file beside
   the NRO and in `options.txt`; rows that only apply from the next
   start are labelled (RESTART), the rest apply at once. The build
