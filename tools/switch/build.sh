@@ -281,7 +281,9 @@ write_default_options() {
         "# Each step costs GPU time." \
         "scale=1" \
         "" \
-        "# GLES only: texture sharpness at an angle (anisotropic filtering), 1 to 16." \
+        "# Texture sharpness at an angle (anisotropic filtering), 1 to 16." \
+        "# Both renderers read it; on Deko3D the Graphics page's choice," \
+        "# once made, stands over this line." \
         "aniso=4" \
         "" \
         "# Post-processing, the Graphics page's CRT FILTER and" \
@@ -293,7 +295,9 @@ write_default_options() {
         "fps=60" \
         "" \
         "# Wait for the display's refresh before showing each frame." \
-        "# This setting applies to the GLES build; Deko3D presents directly." \
+        "# 1 = wait (no tearing), 0 = show each frame at once (can tear)." \
+        "# Both renderers read it when the swapchain is built, so a" \
+        "# change applies from the next start (the Display page's VSYNC row)." \
         "RECOMP_VSYNC=0" \
         "" \
         "# Camera walls: 1 keeps the follow camera's view out of walls" \
@@ -312,7 +316,7 @@ write_default_options() {
         "" \
         "mute=0" \
         "" \
-        "# ---- performance testing (leave at 0 for normal play)" \
+        "# ---- performance and testing (leave as shipped for normal play)" \
         "" \
         "# GLES only: keep compiled shaders between runs. Deko3D maintains its own pack." \
         "shader_cache=1" \
@@ -348,12 +352,14 @@ write_default_options() {
         "# for it to finish the last batch. 0 = the old, slower hand-off." \
         "fast_gpu=1" \
         "" \
-        "# In widescreen, draw full-screen effects (the boost smear and its" \
+        "# GLES only (the Deko3D build ignores it): in widescreen, draw" \
+        "# full-screen effects (the boost smear and its" \
         "# like) across the whole frame instead of squeezing them into a" \
         "# 4:3 box." \
         "RECOMP_WIDE_FX_FULL=1" \
         "" \
-        "# Check the vertex and texture caches' contents with the CPU's" \
+        "# GLES only (the Deko3D build ignores it): check the vertex and" \
+        "# texture caches' contents with the CPU's" \
         "# CRC instructions (fast). 0 = the older software hash." \
         "RECOMP_GL_CRC32HASH=1" \
         "" \
