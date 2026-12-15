@@ -72,6 +72,7 @@ typedef void (*recomp_func_t)(void);
 /* ── Register state (defined in xbox_memory_layout.c) ──────── */
 
 #include "recomp/gen/recomp_types.h"
+#include "xbox_memory_layout.h"   /* xbox_guest_span / xbox_guest_ram: bound by the run's RAM */
 extern ptrdiff_t g_xbox_mem_offset;
 
 /* ── Manual function overrides ─────────────────────────────── */
@@ -479,7 +480,7 @@ void recomp_icall_not_code_log(uint32_t va)
         fprintf(stderr, "  [ICALL] this=0x%08X vtable=0x%08X "
                 "esi=0x%08X edi=0x%08X esp=0x%08X\n",
                 obj, vtbl, g_esi, g_edi, g_esp);
-        if (g_xbox_mem_offset && obj >= 0x10000u && obj < (64u << 20)) {
+        if (g_xbox_mem_offset && xbox_guest_span(obj, 16 * 4)) {
             const uint32_t *o = (const uint32_t *)
                                 ((uintptr_t)g_xbox_mem_offset + obj);
             int k;
@@ -680,7 +681,7 @@ static void cvfs_line(const char *what, uint32_t h, int extra)
 {
     static int lines;
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
-    if (!h || h + 0x150 >= (64u << 20) || lines >= 3000) return;
+    if (!xbox_guest_span(h, 0x150u) || lines >= 3000) return;
     lines++;
     fprintf(stderr, "[CVFS2] t=%.2f tid %lu %s h=%08X state=%u pend148=%u inflight14c=%u off=%u bytes=%u pos=%u total=%u %d\n",
             jsrf_now(), (unsigned long)GetCurrentThreadId(), what, h, m[h + 1],
@@ -701,7 +702,7 @@ void sub_001401B0(void)
 {
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
     uint32_t err = GARG(1), bytes = GARG(2), ov = GARG(3);
-    uint32_t h = (ov && ov + 0x14 < (64u << 20)) ? *(uint32_t *)(m + ov + 0x10) : 0;
+    uint32_t h = (ov && xbox_guest_span(ov, 0x14u)) ? *(uint32_t *)(m + ov + 0x10) : 0;
     cvfs_line("done>", h, (int)bytes);
     (void)err;
     sub_001401B0_gen();
@@ -713,7 +714,7 @@ void sub_00140BA0(void)
     /* Only the interesting calls: a request pending or in flight. */
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
     uint32_t h = GARG(1);
-    int busy = h && h + 0x150 < (64u << 20) && m[h + 1] == 2;
+    int busy = h && xbox_guest_span(h, 0x150u) && m[h + 1] == 2;
     static unsigned quiet;
     if (busy && (quiet++ % 64) == 0) cvfs_line("serve>", h, (int)quiet);
     sub_00140BA0_gen();
@@ -742,7 +743,7 @@ void sub_0013D300(void)
     {
         static struct { uint32_t h, sig[6]; double t; uint32_t stm; } seen[8];
         static int lines;
-        if (h && h + 0x80 < (64u << 20) && lines < 2000) {
+        if (h && xbox_guest_span(h, 0x80u) && lines < 2000) {
             uint32_t sig[6];
             int i, slot = -1, changed;
             double now = jsrf_now();
@@ -759,7 +760,7 @@ void sub_0013D300(void)
                             now, h, (int8_t)m[h + 1], *(int32_t *)(m + h + 0x38), *(int16_t *)(m + h + 0x60),
                             *(int16_t *)(m + h + 0x68), *(int16_t *)(m + h + 0x6a), m[h + 0x6d], sig[5],
                             changed ? "  <- changed" : "");
-                    if (sig[5] && sig[5] != seen[slot].stm && sig[5] + 0x40 < (64u << 20)) {
+                    if (sig[5] && sig[5] != seen[slot].stm && xbox_guest_span(sig[5], 0x40u)) {
                         const uint32_t *w = (const uint32_t *)(m + sig[5]);
                         fprintf(stderr, "[ADXT]   stm %08X: %08X %08X %08X %08X %08X %08X %08X %08X  %08X %08X %08X %08X %08X %08X %08X %08X\n",
                                 sig[5], w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7],
@@ -802,12 +803,12 @@ void sub_0013D300(void)
      * reads through -- what the stream is waiting for. */
     { static int on = -1, dumps;
       if (on < 0) on = getenv("JSRF_ADX_STALL") ? 1 : 0;
-      if (on && h && h + 0x80 < (64u << 20) && dumps < 12) {
+      if (on && h && xbox_guest_span(h, 0x80u) && dumps < 12) {
           uint8_t *mm = (uint8_t *)g_xbox_mem_offset;
           int8_t st = (int8_t)mm[h + 1];
           int16_t c6a = *(int16_t *)(mm + h + 0x6a);
           uint32_t stm = *(uint32_t *)(mm + h + 0x14);
-          if (st == 1 && c6a > 0 && (c6a % 90) == 60 && stm && stm + 0x100 < (64u << 20)) {
+          if (st == 1 && c6a > 0 && (c6a % 90) == 60 && xbox_guest_span(stm, 0x100u)) {
               const uint32_t *w = (const uint32_t *)(mm + stm);
               const uint32_t *hw = (const uint32_t *)(mm + h);
               int i;
@@ -822,7 +823,7 @@ void sub_0013D300(void)
               { int f; static const int offs[3] = { 8, 4, 0xC };
                 for (f = 0; f < 3; f++) {
                     uint32_t o = hw[offs[f] / 4];
-                    if (o && o + 0x80 < (64u << 20)) {
+                    if (o && xbox_guest_span(o, 0x80u)) {
                         const uint32_t *ow = (const uint32_t *)(mm + o);
                         fprintf(stderr, "[ADXSTALL]  +%02X -> %08X:", offs[f], o);
                         for (i = 0; i < 32; i++) fprintf(stderr, " %08X", ow[i]);
@@ -844,7 +845,7 @@ void sub_0013D300(void)
 /* ---- sub_00011070: scene-graph walk -- validate node pointers first, so
  * the holder of a corrupted link is named before the walk dereferences it. */
 extern void sub_00011070_gen(void);
-static int jsrf_node_ok(uint32_t p) { return p >= 0x10000 && p < 0x04000000 && (p & 3) == 0; }
+static int jsrf_node_ok(uint32_t p) { return xbox_guest_span(p, 0x34u) && (p & 3) == 0; }
 static void jsrf_check_tree(uint32_t node, int depth, uint32_t holder, const char *field)
 {
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
@@ -1001,7 +1002,7 @@ static uint32_t robo_rail(const uint8_t *m, uint32_t h)
     int guard;
     if (h == 0xFFFFFFFFu) return 0;
     p = *(const uint32_t *)(m + 0x0022FCE8u + 0x890u + (h & 0xFFu) * 4u);
-    for (guard = 0; p >= 0x10000u && p < (64u << 20) && guard < 256; guard++) {
+    for (guard = 0; xbox_guest_span(p, 0x98u) && guard < 256; guard++) {
         if (*(const uint32_t *)(m + p + 0x38) == h) return p;
         p = *(const uint32_t *)(m + p + 0x94);
     }
@@ -1041,13 +1042,13 @@ static void jsrf_robo_log(uint32_t va)
     if (va == 0x000C0B30u) {
         uint32_t desc = GARG(2);
         fprintf(stderr, "[ROBO] t=%.1f enemy created: type %d (args %08X %08X)\n", now,
-                desc >= 0x10000u && desc < (64u << 20) ? (int)*(const uint32_t *)(m + desc) : -1,
+                xbox_guest_span(desc, 4) ? (int)*(const uint32_t *)(m + desc) : -1,
                 GARG(1), desc);
         fflush(stderr);
         return;
     }
     obj = g_ecx;
-    if (obj < 0x10000u || obj >= (64u << 20)) return;
+    if (!xbox_guest_span(obj, 0x15Cu)) return;
     w = (const uint32_t *)(m + obj);
     f = (const float *)(m + obj);
     st = va == 0x000ECDB0u ? w[0x128 / 4] : w[0x8 / 4];
@@ -1067,7 +1068,7 @@ static void jsrf_robo_log(uint32_t va)
         ride_cur++;
         if (rl) {
             uint32_t pts = *(const uint32_t *)(m + rl + 4), n = *(const uint32_t *)(m + rl + 0x28), lo = 0;
-            if (pts >= 0x10000u && pts < (64u << 20) && n && n < 64) {
+            if (n && n < 64 && xbox_guest_span(pts, n * 24u)) {
                 const float *P = (const float *)(m + pts);
                 float *pl = (float *)((uint8_t *)g_xbox_mem_offset + s_player_va + 0xCA4);
                 if (rp >= 0) lo = (uint32_t)(rp < (int)n ? rp : (int)n - 1);
@@ -1099,7 +1100,7 @@ static void jsrf_robo_log(uint32_t va)
                 s_player_pos[0], s_player_pos[1], s_player_pos[2]);
     else {
         uint32_t ent = w[4 / 4];
-        const float *ef = ent >= 0x10000u && ent < (64u << 20) ? (const float *)(m + ent + 0x44) : 0;
+        const float *ef = xbox_guest_span(ent, 0xA8u) ? (const float *)(m + ent + 0x44) : 0;
         fprintf(stderr, "[ROBO] t=%.1f type12 %08X state %u%s +10 %08X +144 %08X at (%.1f %.1f %.1f) ground %.1f"
                 " entity %08X at (%.1f %.1f %.1f) flags %08X player (%.1f %.1f %.1f)\n", now, obj, st,
                 st != r[i].state ? " (new)" : "", w[0x10 / 4], w[0x144 / 4], f[0x14 / 4], f[0x18 / 4],
@@ -2314,7 +2315,7 @@ static void wide_reapply_step(void)
     if (!s_cam_dev || s_wide_applied < 0 || s_wide_applied == nv2a_wide_scene()) return;
     /* Only on the device the camera was set on, and only while it is still
      * one: the graphics device class, vtable 0x1E0F00. */
-    if (s_cam_dev < 0x10000u || s_cam_dev + 0x60u >= (64u << 20)
+    if (!xbox_guest_span(s_cam_dev, 0x60u)
      || *(uint32_t *)(m + s_cam_dev) != 0x001E0F00u) { s_cam_dev = 0; return; }
     sv_eax = g_eax; sv_ecx = g_ecx; sv_edx = g_edx;
     g_esp -= 4; *(uint32_t *)(m + g_esp) = 0;   /* each callee's ret pops it */
@@ -2382,14 +2383,14 @@ void sub_00067E90(void)
     uint32_t o = g_ecx;
     static uint32_t last[16]; static int n;
     sub_00067E90_gen();
-    if (o >= 0x10000u && o + 0x6C0u < (64u << 20) && n < 400) {
+    if (xbox_guest_span(o, 0x6C0u) && n < 400) {
         uint32_t tab = *(uint32_t *)(m + o + 0x33C), items = *(uint32_t *)(m + o + 0x340);
         uint32_t v[16] = {0};
         v[0] = *(uint32_t *)(m + o + 0x98); v[1] = *(uint32_t *)(m + o + 0xA4);
         v[2] = *(uint32_t *)(m + o + 0xA8);
-        if (tab && tab < (64u << 20)) { v[3] = *(uint32_t *)(m + tab + 8); v[4] = *(uint32_t *)(m + tab + 0x18);
+        if (xbox_guest_span(tab, 0x2Cu)) { v[3] = *(uint32_t *)(m + tab + 8); v[4] = *(uint32_t *)(m + tab + 0x18);
                                         v[5] = *(uint32_t *)(m + tab + 0x28); }
-        if (items && items < (64u << 20)) v[6] = *(uint32_t *)(m + items + 8);
+        if (xbox_guest_span(items, 0xCu)) v[6] = *(uint32_t *)(m + items + 8);
         v[7] = *(uint32_t *)(m + o + 0x5D4); v[8] = *(uint32_t *)(m + o + 0x5D8);
         v[9] = *(uint32_t *)(m + o + 0x678); v[10] = *(uint32_t *)(m + o + 0x6B8);
         v[11] = *(uint32_t *)(m + 0x251EE8); v[12] = *(uint32_t *)(m + 0x251F20);
@@ -2505,14 +2506,14 @@ static void mscript_list(const char *what, uint32_t base, uint32_t n)
 {
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
     uint32_t i, k;
-    if (base < 0x10000u || n > 400 || base + n * 0x54u >= (64u << 20)) return;
+    if (n > 400 || !xbox_guest_span(base, n * 0x54u)) return;
     for (i = 0; i < n; i++) {
         const uint32_t *c = (const uint32_t *)(m + base + i * 0x54u);
         int all = 1;
         fprintf(stderr, "[MSCRIPT] %s #%u op %3u |", what, i, c[4]);
         for (k = 5; k < 21; k++) fprintf(stderr, " %X", c[k]);
         fprintf(stderr, " | if");
-        if (c[1] <= 16 && c[0] >= 0x10000u && c[0] < (64u << 20))
+        if (c[1] <= 16 && xbox_guest_span(c[0], 4 * c[1]))
             for (k = 0; k < c[1]; k++) {
                 uint32_t cv = *(uint32_t *)(m + c[0] + 4 * k);
                 int r = mscript_cond(cv);
@@ -2520,7 +2521,7 @@ static void mscript_list(const char *what, uint32_t base, uint32_t n)
                 fprintf(stderr, " %u:%03X=%u(%s)", cv & 7, (cv >> 3) & 0xFFFF, (cv >> 19) & 1, r == 1 ? "y" : r == 0 ? "n" : "?");
             }
         fprintf(stderr, " -> %s | set", all ? "TRUE" : "false");
-        if (c[3] <= 16 && c[2] >= 0x10000u && c[2] < (64u << 20))
+        if (c[3] <= 16 && xbox_guest_span(c[2], 4 * c[3]))
             for (k = 0; k < c[3]; k++) {
                 uint32_t cv = *(uint32_t *)(m + c[2] + 4 * k);
                 fprintf(stderr, " %u:%03X=%u", cv & 7, (cv >> 3) & 0xFFFF, (cv >> 19) & 1);
@@ -2532,7 +2533,7 @@ static void mscript_dump(uint32_t flow, uint32_t state)
 {
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
     uint32_t ms = *(uint32_t *)(m + flow + 0x1040), b;
-    if (ms < 0x10000u || ms + 0x200u >= (64u << 20)) return;
+    if (!xbox_guest_span(ms, 0x200u)) return;
     fprintf(stderr, "[MSCRIPT] ---- t=%.1f mission %08X state %u: %u setup commands (pc %u), %u triggers ----\n",
             pad_now(), *(uint32_t *)(m + flow + 0x58), state, *(uint32_t *)(m + ms + 0x178),
             *(uint32_t *)(m + flow + 0x2B0), *(uint32_t *)(m + ms + 0x180));
@@ -2602,7 +2603,7 @@ static void music_track_step(uint32_t flow, double state_at, double now)
                                      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
         return;   /* a newer pick landed in between; it fires next step */
     id = want - 1u;
-    if (sm >= 0x10000u && sm + 0x120u < (64u << 20)) {
+    if (xbox_guest_span(sm, 0x120u)) {
         id9c = *(uint32_t *)(m + sm + 0x9Cu);
         idb8 = *(uint32_t *)(m + sm + 0xB8u);
     }
@@ -2649,7 +2650,7 @@ static void music_custom_step(uint32_t flow, double state_at, double now)
     if (!__atomic_compare_exchange_n(&s_menu_custom_state, &expected, 2, 0,
                                      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
         return;   /* a newer pick landed in between; it fires next step */
-    if (sm >= 0x10000u && sm + 0x120u < (64u << 20)) {
+    if (xbox_guest_span(sm, 0x120u)) {
         id9c = *(uint32_t *)(m + sm + 0x9Cu);
         idb8 = *(uint32_t *)(m + sm + 0xB8u);
     }
@@ -2771,7 +2772,7 @@ static void music_district_step(uint32_t flow, double state_at, double now)
         uint32_t sm = s_bgm_sndmgr;
         uint32_t id9c = 0xFFFFFFFFu, idb8 = 0xFFFFFFFFu;
         int mix = xbox_music_mix_override(), fm;
-        if (sm >= 0x10000u && sm + 0x120u < (64u << 20)) {
+        if (xbox_guest_span(sm, 0x120u)) {
             id9c = *(uint32_t *)(m + sm + 0x9Cu);
             idb8 = *(uint32_t *)(m + sm + 0xB8u);
         }
@@ -2828,7 +2829,7 @@ void sub_00051FC0(void)
         init = (e && sscanf(e, "%lf:%i", &t, &v) == 2) ? 1 : 0; id = (uint32_t)v;
         log_on = (init || getenv("JSRF_FLOW_LOG")) ? 1 : 0;
     }
-    if (flow >= 0x10000u && flow + 0x1100u < (64u << 20)) {
+    if (xbox_guest_span(flow, 0x1100u)) {
         uint32_t flow_state = *(uint32_t *)(m + flow + 0x5Cu);
         uint32_t flow_mission = *(uint32_t *)(m + flow + 0x58u);
         uint32_t picked = __atomic_exchange_n(&s_menu_map_request, 0, __ATOMIC_ACQ_REL);
@@ -2872,7 +2873,7 @@ void sub_00051FC0(void)
               uint32_t gm = *(uint32_t *)(m + 0x0022FCE0u);
               char *p = spec;
               gs = 2;
-              while (gm >= 0x10000u && p && *p) {
+              while (xbox_guest_span(gm, 0x7868u + 4u * 0x800u) && p && *p) {
                   char *end; uint32_t idx = (uint32_t)strtoul(p, &end, 0), val;
                   if (*end != '=') break;
                   val = (uint32_t)strtoul(end + 1, &end, 0);
@@ -2952,7 +2953,7 @@ void sub_0018E584(void)
     if (on) {
         uint8_t *m = (uint8_t *)g_xbox_mem_offset;
         uint32_t p = GARG(1);
-        if (p >= 0x10000u && p + 0x300u < (64u << 20)) {
+        if (xbox_guest_span(p, 0x300u)) {
             const uint8_t *r = m + p;
             int i, c, ident = 1;
             for (c = 0; c < 3; c++) for (i = 0; i < 256; i++) if (r[c * 256 + i] != i) ident = 0;
@@ -3015,7 +3016,7 @@ void sub_000A8370(void)
         uint32_t gm = *(uint32_t *)(m + 0x0022FCE0u), i, k;
         static const uint32_t var[6] = { 0x6D, 0x2D, 0x0D, 0xAD, 0x14D, 0x0B };
         if (!init) { init = 1; memset(last, 0xFF, sizeof last); }
-        if (gm >= 0x10000u && gm + 0x8000u < (64u << 20))
+        if (xbox_guest_span(gm, 0x8000u))
             for (i = 0; i < 4; i++) {
                 uint32_t now[7];
                 for (k = 0; k < 6; k++) now[k] = *(uint32_t *)(m + gm + 0x7868u + 4u * (var[k] + (k < 5 ? i : 0)));
@@ -3082,7 +3083,7 @@ static void bgm_watch(uint32_t o)
     static uint32_t last9c, lastb8, seen;
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
     uint32_t id9c, idb8;
-    if (o < 0x10000u || o + 0x120u >= (64u << 20)) return;
+    if (!xbox_guest_span(o, 0x120u)) return;
     s_bgm_sndmgr = o;
     id9c = *(uint32_t *)(m + o + 0x9Cu);
     idb8 = *(uint32_t *)(m + o + 0xB8u);
@@ -3145,14 +3146,14 @@ void sub_00116E30(void)
     s_game_frames++;
     sub_00116E30_gen();
     bgm_watch(o);
-    if (!voice_log_on() || o < 0x10000u || o + 0x200u >= (64u << 20)) return;
+    if (!voice_log_on() || !xbox_guest_span(o, 0x200u)) return;
     s_sndmgr = o;
     if (!init) { init = 1; memset(last, 0xFF, sizeof last); }
     for (k = 0; k < 2; k++) {
         uint32_t vs = *(uint32_t *)(m + o + soff[k]);
         uint32_t h = *(uint32_t *)(m + o + hoff[k]);
         uint32_t st, pz, f70;
-        if (h < 0x10000u || h + 0x100u >= (64u << 20)) continue;
+        if (!xbox_guest_span(h, 0x100u)) continue;
         st = (uint32_t)(int32_t)(int8_t)m[h + 1];
         pz = m[h + 0x72];
         f70 = m[h + 0x70] | (m[h + 0x6C] << 8);
@@ -3370,7 +3371,7 @@ static void fence_log(uint32_t from, uint32_t ecx, uint32_t at, uint32_t dist)
     if (from == 0x001914C6u) { second_looks++; return; }
     if (from != 0x00191489u) { other++; return; }
     dev = *(volatile uint32_t *)(m + 0x0019DCE0u);      /* D3D's device */
-    if (dev < 0x1000u || dev >= (64u << 20)) return;
+    if (dev < 0x1000u || dev >= xbox_guest_ram()) return;
 
     waits++;
     if (dist < 0x1000u) d4k++; else if (dist < 0x8000u) d32k++; else dbig++;
@@ -3384,8 +3385,10 @@ static void fence_log(uint32_t from, uint32_t ecx, uint32_t at, uint32_t dist)
      * window's (0x80000000-based), which the reservation maps at the same
      * offset, so read it as a VA. The old check (word < 64 MB) rejected
      * every real value and val read 0 all run (run 26: lag ran away to
-     * the handed-out count itself). Accept RAM and the window's alias. */
-    val = (word >= 0x1000u && (word < (64u << 20)
+     * the handed-out count itself). Accept RAM (bound by the run's RAM)
+     * and the window's alias (bound by the window's own fixed size: that
+     * window is separate storage, not guest RAM). */
+    val = (word >= 0x1000u && (word < xbox_guest_ram()
            || (word >= 0x80000000u && word < 0x80000000u + (64u << 20))))
           ? *(volatile uint32_t *)(m + word) : 0;
     {
@@ -3393,7 +3396,7 @@ static void fence_log(uint32_t from, uint32_t ecx, uint32_t at, uint32_t dist)
          * the header): a window VA four bytes before the release's
          * ring word. A word 1 that is not a plausible VA leaves place
          * outside the ring and ring_fwd calls it unplaced, honestly. */
-        uint32_t rec1 = (at >= 0x1000u && at + 4 < (64u << 20))
+        uint32_t rec1 = (at >= 0x1000u && (uint64_t)at + 8 <= xbox_guest_ram())
                       ? *(volatile uint32_t *)(m + at + 4) : 0;
         uint32_t span, past;
         place = (rec1 & 0x0FFFFFFFu) + 4u;
@@ -3412,8 +3415,8 @@ static void fence_log(uint32_t from, uint32_t ecx, uint32_t at, uint32_t dist)
                 shown, at, dist, walk, g_pb_fence_val, g_pb_fence_word, copy, eager ? " (eager)" : "",
                 dev, ecx, newest, word, val,
                 *(volatile uint32_t *)(m + 0xFD800040u), *(volatile uint32_t *)(m + 0xFD800044u),
-                (at >= 0x1000u && at < (64u << 20)) ? *(volatile uint32_t *)(m + at) : 0,
-                (at >= 0x1000u && at < (64u << 20)) ? *(volatile uint32_t *)(m + at + 4) : 0,
+                (at >= 0x1000u && (uint64_t)at + 4 <= xbox_guest_ram()) ? *(volatile uint32_t *)(m + at) : 0,
+                (at >= 0x1000u && (uint64_t)at + 8 <= xbox_guest_ram()) ? *(volatile uint32_t *)(m + at + 4) : 0,
                 place);
     }
     now = jsrf_now();
@@ -3615,7 +3618,7 @@ void sub_00013A80(void)
     static int on = -1; static unsigned n, nopres, waitv; static double next; static uint32_t v0;
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
     uint32_t o = g_ecx;
-    uint32_t w94 = (o > 0x10000u && o < (64u << 20)) ? *(uint32_t *)(m + o + 0x94) : 0;
+    uint32_t w94 = xbox_guest_span(o, 0x98u) ? *(uint32_t *)(m + o + 0x94) : 0;
     int fq = kernel_flipq_on(), son = speed_on();                       /* NEW */
     uint64_t p_t0 = 0, p_cum0 = 0;                                      /* NEW */
     if (on < 0) on = getenv("JSRF_FRAME_LOG") ? 1 : 0;
@@ -3626,7 +3629,7 @@ void sub_00013A80(void)
     sub_00013A80_gen();
     if (fq || son) {                                                    /* NEW */
         uint64_t p_t1 = kernel_flipq_now_ns();                          /* NEW */
-        int presented = (o > 0x10000u && o < (64u << 20)                /* NEW */
+        int presented = (xbox_guest_span(o, 0x98u)                /* NEW */
                          && *(uint32_t *)(m + o + 0x74) == 0);          /* NEW */
         if (fq) {                                                       /* NEW */
             fq_pass_n++;                                                /* NEW */
@@ -3755,7 +3758,7 @@ void sub_00013A80(void)
             }                                                           /* NEW */
         }                                                               /* NEW */
     }                                                                   /* NEW */
-    if (!on || o < 0x10000u || o >= (64u << 20)) return;
+    if (!on || !xbox_guest_span(o, 0x98u)) return;
     n++;
     if (*(uint32_t *)(m + o + 0x74)) nopres++;
     if (w94) waitv++;
@@ -4264,23 +4267,22 @@ static void jsrf_pose_census(uint32_t flip, uint32_t idx, uint32_t obj,
                              uint32_t from)
 {
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t nb, mats;
     float fr;
     char line[2048];
     int n = 0, i;
     memcpy(&fr, &fbits, 4);
-    if (obj < 0x10000u || obj >= lim) return;
+    if (!xbox_guest_span(obj, 0x24u)) return;
     nb = *(const uint32_t *)(m + obj + 0x1c);
     mats = *(const uint32_t *)(m + obj + 0x20);
     fprintf(stderr, "[POSE] flip %u #%u obj=%08X model=%08X motion=%08X frame=%.3f"
             " bones=%u mats=%08X from=%08X", flip, idx, obj, model, motion, fr,
             nb, mats, from);
-    if (motion >= 0x10000u && motion < lim)
+    if (xbox_guest_span(motion, 0x10u))
         fprintf(stderr, " mhdr=%08X %08X %08X", *(const uint32_t *)(m + motion),
                 *(const uint32_t *)(m + motion + 4), *(const uint32_t *)(m + motion + 8));
     fprintf(stderr, "\n");
-    if (nb == 0 || nb > 128 || mats < 0x10000u || mats + nb * 64u > lim) return;
+    if (nb == 0 || nb > 128 || !xbox_guest_span(mats, nb * 64u)) return;
     {
         const float *b0 = (const float *)(m + mats);
         float ux = b0[4], uy = b0[5], uz = b0[6];
@@ -4406,10 +4408,10 @@ static void jsrf_where(uint32_t fl, uint32_t obj)
     if (period <= 0) return;
     if (jsrf_now() >= next_at) { where_flip = fl + 1; next_at = jsrf_now() + period; }
     if (fl != where_flip) return;
-    if (obj < 0x10000u || obj >= (64u << 20)) return;
+    if (!xbox_guest_span(obj, 0x24u)) return;
     nb = *(const uint32_t *)(m + obj + 0x1c);
     mats = *(const uint32_t *)(m + obj + 0x20);
-    if (nb != 20 || mats < 0x10000u || mats + 64u * 20u > (64u << 20)) return;
+    if (nb != 20 || !xbox_guest_span(mats, 64u * 20u)) return;
     b0 = (const float *)(m + mats);
     if (fabsf(b0[5] - 1.0f) > 1e-3f || fabsf(b0[6]) > 1e-3f) return;
     fprintf(stderr, "[WHERE] t=%.1f flip %u obj=%08X at (%.1f %.1f %.1f)\n",
@@ -4440,16 +4442,15 @@ static void jsrf_evt_pose(uint32_t caller, uint32_t obj, uint32_t motion)
 {
     static struct { uint32_t obj, caller; double next; } seen[256];
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t nb, mats, top, i, lo = 0, hi = 0;
     const float *mt, *b;
     float ylo = 1e30f, yhi = -1e30f;
     int k, slot = -1;
     double now = jsrf_now();
-    if (obj < 0x10000u || obj + 0x24u > lim) return;
+    if (!xbox_guest_span(obj, 0x24u)) return;
     top = *(const uint32_t *)(m + 0x264C04u);
-    top = (top >= 0x10000u && top + 4 <= lim) ? *(const uint32_t *)(m + top) : 0;
-    mt = (top >= 0x10000u && top + 64 <= lim) ? (const float *)(m + top) : NULL;
+    top = xbox_guest_span(top, 4) ? *(const uint32_t *)(m + top) : 0;
+    mt = xbox_guest_span(top, 64) ? (const float *)(m + top) : NULL;
     /* One line per object and pass kind (world: up exactly vertical). */
     {
         uint32_t kind = (mt && fabsf(mt[5] - 1.0f) < 1e-3f && fabsf(mt[4]) < 1e-3f && fabsf(mt[6]) < 1e-3f) ? 1u : 0u;
@@ -4470,10 +4471,10 @@ static void jsrf_evt_pose(uint32_t caller, uint32_t obj, uint32_t motion)
                 kind ? "world" : "other");
         if (mt) fprintf(stderr, " | matrix at (%.2f %.2f %.2f) up (%.3f %.3f %.3f)",
                         mt[12], mt[13], mt[14], mt[4], mt[5], mt[6]);
-        if (motion >= 0x10000u && motion + 0x10u <= lim)
+        if (xbox_guest_span(motion, 0x10u))
             fprintf(stderr, " | motion %08X root flags %08X", *(const uint32_t *)(m + motion),
                     *(const uint32_t *)(m + motion + 8));
-        if (nb == 20 && mats >= 0x10000u && mats + 64u * 20u <= lim) {
+        if (nb == 20 && xbox_guest_span(mats, 64u * 20u)) {
             for (i = 0; i < 20; i++) {
                 b = (const float *)(m + mats + 64u * i);
                 if (b[13] < ylo) { ylo = b[13]; lo = i; }
@@ -4494,7 +4495,7 @@ static void jsrf_evt_char(uint32_t self)
     const float *p;
     int k, slot = -1;
     double now = jsrf_now();
-    if (self < 0x10000u || self + 0xCB0u > (64u << 20)) return;
+    if (!xbox_guest_span(self, 0xCB0u)) return;
     for (k = 0; k < 64; k++) {
         if (seen[k].obj == self) { slot = k; break; }
         if (!seen[k].obj) { seen[k].obj = self; slot = k; break; }
@@ -4565,16 +4566,16 @@ static void jsrf_motion_brief(const char *tag, uint32_t mo)
 {
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
     uint32_t ch, n, i;
-    if (mo < 0x10000u || mo >= (64u << 20)) { fprintf(stderr, " %s=%08X", tag, mo); return; }
+    if (!xbox_guest_span(mo, 8u)) { fprintf(stderr, " %s=%08X", tag, mo); return; }
     ch = *(const uint32_t *)(m + mo + 4);
     n = (*(const uint32_t *)(m + mo) >> 8) & 0xFF;
     fprintf(stderr, " %s=%08X[type %02X nodes %u frames %d]", tag, mo, m[mo],
             n, *(const int16_t *)(m + mo + 2));
-    if (ch < 0x10000u || ch >= (64u << 20)) return;
+    if (!xbox_guest_span(ch, 0x4Cu)) return;
     for (i = 1; i < n && i < 5; i++) {
         uint32_t c = ch + 16u * i, fl = *(const uint32_t *)(m + c);
         uint32_t ap = *(const uint32_t *)(m + c + 8);
-        if ((fl & 0x10) && ap >= 0x10000u && ap < (64u << 20))
+        if ((fl & 0x10) && xbox_guest_span(ap, 6u))
             fprintf(stderr, " n%u(%d %d %d)", i, *(const int16_t *)(m + ap),
                     *(const int16_t *)(m + ap + 2), *(const int16_t *)(m + ap + 4));
     }
@@ -4591,13 +4592,13 @@ static int jsrf_node_ang(uint32_t mo, uint32_t node, uint32_t key, int16_t out[3
 {
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
     uint32_t ch, c, fl, ap;
-    if (mo < 0x10000u || mo >= (64u << 20)) return 0;
+    if (!xbox_guest_span(mo, 8u)) return 0;
     ch = *(const uint32_t *)(m + mo + 4);
-    if (ch < 0x10000u || ch >= (64u << 20)) return 0;
     c = ch + 16u * node;
+    if (!xbox_guest_span(c, 0xCu)) return 0;
     fl = *(const uint32_t *)(m + c);
     ap = *(const uint32_t *)(m + c + 8);
-    if (!(fl & 0x10) || ap < 0x10000u || ap >= (64u << 20)) return 0;
+    if (!(fl & 0x10) || !xbox_guest_span(ap, 6u * key + 6u)) return 0;
     ap += 6u * key;
     out[0] = *(const int16_t *)(m + ap); out[1] = *(const int16_t *)(m + ap + 2);
     out[2] = *(const int16_t *)(m + ap + 4);
@@ -4630,7 +4631,7 @@ static void jsrf_fold_report(const char *who, uint32_t dst, const uint32_t *a, i
         uint32_t mo = a[i];
         int16_t q[3];
         uint32_t n;
-        if (mo < 0x10000u || mo >= (64u << 20)) continue;
+        if (!xbox_guest_span(mo, 4u)) continue;
         if ((*(const uint32_t *)((const uint8_t *)g_xbox_mem_offset + mo) & 0xFF) != 0x11
          && (*(const uint32_t *)((const uint8_t *)g_xbox_mem_offset + mo) & 0xFF) != 0x15) continue;
         fprintf(stderr, "[FOLD]   arg%d", i);
@@ -4756,7 +4757,7 @@ void sub_001A200D(void)
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
     uint32_t hw = GARG(1);
     uint32_t owner = *(const uint32_t *)(m + (uint32_t)(g_ecx + 0x2C4u + hw * 4u));
-    if (owner < 0x10000u) {
+    if (owner < XBOX_GUEST_LOW) {
         unsigned n = ++drops;
         if (n <= 8 || (n & (n - 1)) == 0) {
             fprintf(stderr, "[DSOUND] voice-done notification for hardware voice %u,"
@@ -4787,7 +4788,7 @@ void sub_00038460(void)
     if (on < 0) on = getenv("JSRF_TALK_LOG") != NULL;
     if (on) {
         const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-        uint32_t cur = (g_ecx >= 0x10000u && g_ecx < (64u << 20))
+        uint32_t cur = xbox_guest_span(g_ecx, 0x157Cu)
                      ? *(const uint32_t *)(m + g_ecx + 0x1578u) : 0xFFFFFFFFu;
         fprintf(stderr, "[TALK] t=%.1f flip %u: start talk event %u (was %u) this=%08X"
                 " from %08X  stack %08X %08X %08X %08X %08X %08X\n",
@@ -4871,25 +4872,24 @@ void sub_0005B3F0(void)
 {
     static uint32_t dumped_hdr;
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t self = g_ecx, hdr = 0, before = 0, after;
-    int on = ev_log_on() && self >= 0x10000u && self < lim;
+    int on = ev_log_on() && xbox_guest_span(self, 0x1044u);
     if (on) {
         hdr = *(const uint32_t *)(m + self + 0x1040u);
         before = *(const uint32_t *)(m + self + 0x2B0u);
-        if (hdr >= 0x10000u && hdr < lim && hdr != dumped_hdr) {
+        if (xbox_guest_span(hdr, 0x17Cu) && hdr != dumped_hdr) {
             uint32_t ents = *(const uint32_t *)(m + hdr + 0x174u);
             uint32_t n = *(const uint32_t *)(m + hdr + 0x178u), i, k;
             dumped_hdr = hdr;
             fprintf(stderr, "[SCRIPT] t=%.2f runner %08X header %08X: %u entries at %08X\n",
                     jsrf_now(), self, hdr, n, ents);
-            for (i = 0; i < n && i < 512 && ents >= 0x10000u && ents + (i + 1) * 0x54u < lim; i++) {
+            for (i = 0; i < n && i < 512 && xbox_guest_span(ents, (i + 1) * 0x54u); i++) {
                 const uint32_t *e = (const uint32_t *)(m + ents + i * 0x54u);
                 char line[512]; int len = 0;
                 len += snprintf(line + len, sizeof line - len, "[SCRIPT]   #%-3u op %3u (0x%02X)", i, e[4], e[4]);
                 for (k = 0; k < 21; k++)
                     len += snprintf(line + len, sizeof line - len, " %08X", e[k]);
-                if (e[1] && e[1] < 16 && e[0] >= 0x10000u && e[0] + e[1] * 4u < lim) {
+                if (e[1] && e[1] < 16 && xbox_guest_span(e[0], e[1] * 4u)) {
                     len += snprintf(line + len, sizeof line - len, "  conds:");
                     for (k = 0; k < e[1]; k++)
                         len += snprintf(line + len, sizeof line - len, " %08X",
@@ -4925,7 +4925,8 @@ static uint32_t jsrf_flag_word(uint32_t fm, uint32_t cond, uint32_t *addr, uint3
 {
     static const uint32_t bank_off[4] = { 0x6A14u, 0x18u, 0x58u, 0x98u };
     uint32_t bank = cond & 7u, idx = (cond >> 3) & 0xFFFFu;
-    if (bank > 3 || idx >= 0x200u) return 0;
+    if (bank > 3 || idx >= 0x200u
+        || !xbox_guest_span(fm + bank_off[bank] + (idx >> 5) * 4u, 4)) return 0;
     *addr = fm + bank_off[bank] + (idx >> 5) * 4u;
     *bit = idx & 31u;
     return 1;
@@ -4935,7 +4936,7 @@ void sub_00039BE0(void)
 {
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
     uint32_t fm = g_ecx, cond = GARG(1), from = GARG(0), a = 0, b = 0, was = 0, now;
-    int ok = ev_log_on() && fm >= 0x10000u && fm < (64u << 20) && jsrf_flag_word(fm, cond, &a, &b);
+    int ok = ev_log_on() && fm >= XBOX_GUEST_LOW && jsrf_flag_word(fm, cond, &a, &b);
     if (ok) was = (*(const uint32_t *)(m + a) >> b) & 1u;
     sub_00039BE0_gen();
     if (ok) {
@@ -4951,19 +4952,18 @@ extern void sub_000585E0_gen(void);
 void sub_000585E0(void)
 {
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t self = g_ecx, list = GARG(1), idx = GARG(2), busy0 = 0, busy1;
-    int on = ev_log_on() && self >= 0x10000u && self < lim;
+    int on = ev_log_on() && xbox_guest_span(self, 0x23Cu);
     if (on) busy0 = *(const uint32_t *)(m + self + 0x238u);
     /* Every entry whose conditions have just become true -- whatever its
      * opcode, not only the ones that issue an event command. */
-    if (on && list >= 0x10000u && list + (idx + 1) * 0x54u < lim) {
+    if (on && xbox_guest_span(list, (idx + 1) * 0x54u)) {
         static struct { uint32_t list, idx; int held; } seen[1024];
         const uint32_t *e = (const uint32_t *)(m + list + idx * 0x54u);
         uint32_t k, a, b, h, ok = 1;
         for (k = 0; k < e[1] && k < 16; k++) {
             uint32_t c;
-            if (e[0] < 0x10000u || e[0] + (k + 1) * 4u >= lim) { ok = 0; break; }
+            if (!xbox_guest_span(e[0], (k + 1) * 4u)) { ok = 0; break; }
             c = *(const uint32_t *)(m + e[0] + k * 4u);
             if (!jsrf_flag_word(0x1EFFB0u, c, &a, &b)) { ok = 0; break; }
             if (((*(const uint32_t *)(m + a) >> b) & 1u) != ((c >> 19) & 1u)) { ok = 0; break; }
@@ -4985,7 +4985,7 @@ void sub_000585E0(void)
                                 c & 7u, (c >> 3) & 0xFFFFu, (c >> 19) & 1u);
             }
             len += snprintf(line + len, sizeof line - len, "; sets");
-            for (k = 0; k < e[3] && k < 12 && e[2] >= 0x10000u && e[2] + (k + 1) * 4u < lim; k++) {
+            for (k = 0; k < e[3] && k < 12 && xbox_guest_span(e[2], (k + 1) * 4u); k++) {
                 uint32_t c = *(const uint32_t *)(m + e[2] + k * 4u);
                 len += snprintf(line + len, sizeof line - len, " [b%u f%u =%u]",
                                 c & 7u, (c >> 3) & 0xFFFFu, (c >> 19) & 1u);
@@ -4998,19 +4998,19 @@ void sub_000585E0(void)
     sub_000585E0_gen();
     if (!on) return;
     busy1 = *(const uint32_t *)(m + self + 0x238u);
-    if (!busy0 && busy1 && list >= 0x10000u && list + (idx + 1) * 0x54u < lim) {
+    if (!busy0 && busy1 && xbox_guest_span(list, (idx + 1) * 0x54u)) {
         const uint32_t *e = (const uint32_t *)(m + list + idx * 0x54u);
         char line[640]; int len = 0; uint32_t k;
         len += snprintf(line + len, sizeof line - len,
                         "[TRIGGER] t=%.2f flip %u list %08X entry #%u op %u (0x%X) arg %u (0x%X) fired; conds",
                         jsrf_now(), nv2a_gl_flips(), list, idx, e[4], e[4], e[5], e[5]);
-        for (k = 0; k < e[1] && k < 12 && e[0] >= 0x10000u && e[0] + (k + 1) * 4u < lim; k++) {
+        for (k = 0; k < e[1] && k < 12 && xbox_guest_span(e[0], (k + 1) * 4u); k++) {
             uint32_t c = *(const uint32_t *)(m + e[0] + k * 4u);
             len += snprintf(line + len, sizeof line - len, " [b%u f%u =%u]",
                             c & 7u, (c >> 3) & 0xFFFFu, (c >> 19) & 1u);
         }
         len += snprintf(line + len, sizeof line - len, "; sets");
-        for (k = 0; k < e[3] && k < 12 && e[2] >= 0x10000u && e[2] + (k + 1) * 4u < lim; k++) {
+        for (k = 0; k < e[3] && k < 12 && xbox_guest_span(e[2], (k + 1) * 4u); k++) {
             uint32_t c = *(const uint32_t *)(m + e[2] + k * 4u);
             len += snprintf(line + len, sizeof line - len, " [b%u f%u =%u]",
                             c & 7u, (c >> 3) & 0xFFFFu, (c >> 19) & 1u);
@@ -5036,7 +5036,7 @@ void sub_00080BD0(void)
     uint32_t self = g_ecx;
     sub_00080BD0_gen();
     if (evt_on()) jsrf_evt_char(self);
-    if (ev_log_on() && self >= 0x10000u && self < (64u << 20)) {
+    if (ev_log_on() && xbox_guest_span(self, 0xCB0u)) {
         uint32_t f308 = *(const uint32_t *)(m + self + 0x308u);
         uint32_t f2f8 = *(const uint32_t *)(m + self + 0x2F8u);
         uint32_t f2dc = *(const uint32_t *)(m + self + 0x2DCu);
@@ -5096,20 +5096,19 @@ void sub_00052780(void)
 static void jsrf_dump_entries(const char *what, uint32_t ents, uint32_t n)
 {
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t i, k;
     fprintf(stderr, "[LIST] %s: %u entries at %08X\n", what, n, ents);
-    for (i = 0; i < n && i < 256 && ents >= 0x10000u && ents + (i + 1) * 0x54u < lim; i++) {
+    for (i = 0; i < n && i < 256 && xbox_guest_span(ents, (i + 1) * 0x54u); i++) {
         const uint32_t *e = (const uint32_t *)(m + ents + i * 0x54u);
         char line[768]; int len = 0;
         len += snprintf(line + len, sizeof line - len, "[LIST]   %s #%-3u op 0x%02X args %08X %08X %08X %08X %08X %08X; conds",
                         what, i, e[4], e[5], e[6], e[7], e[8], e[9], e[10]);
-        for (k = 0; k < e[1] && k < 12 && e[0] >= 0x10000u && e[0] + (k + 1) * 4u < lim; k++) {
+        for (k = 0; k < e[1] && k < 12 && xbox_guest_span(e[0], (k + 1) * 4u); k++) {
             uint32_t c = *(const uint32_t *)(m + e[0] + k * 4u);
             len += snprintf(line + len, sizeof line - len, " [b%u f%u =%u]", c & 7u, (c >> 3) & 0xFFFFu, (c >> 19) & 1u);
         }
         len += snprintf(line + len, sizeof line - len, "; sets");
-        for (k = 0; k < e[3] && k < 12 && e[2] >= 0x10000u && e[2] + (k + 1) * 4u < lim; k++) {
+        for (k = 0; k < e[3] && k < 12 && xbox_guest_span(e[2], (k + 1) * 4u); k++) {
             uint32_t c = *(const uint32_t *)(m + e[2] + k * 4u);
             len += snprintf(line + len, sizeof line - len, " [b%u f%u =%u]", c & 7u, (c >> 3) & 0xFFFFu, (c >> 19) & 1u);
         }
@@ -5122,12 +5121,11 @@ void sub_00057DE0(void)
 {
     static uint32_t dumped;
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t self = g_ecx, hdr = 0;
-    int on = ev_log_on() && self >= 0x10000u && self < lim;
+    int on = ev_log_on() && xbox_guest_span(self, 0x1044u);
     if (on) {
         hdr = *(const uint32_t *)(m + self + 0x1040u);
-        if (hdr >= 0x10000u && hdr < lim && hdr != dumped) {
+        if (xbox_guest_span(hdr, 0x194u) && hdr != dumped) {
             dumped = hdr;
             jsrf_dump_entries("blocking", *(const uint32_t *)(m + hdr + 0x18Cu), *(const uint32_t *)(m + hdr + 0x190u));
             jsrf_dump_entries("trigger", *(const uint32_t *)(m + hdr + 0x17Cu), *(const uint32_t *)(m + hdr + 0x180u));
@@ -5157,13 +5155,12 @@ void sub_0004A6F0(void)
 {
     static unsigned n_in, n_out;
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t pt = GARG(1), zone = GARG(2), from = GARG(0);
     sub_0004A6F0_gen();
     /* Only the event-scene registry's calls (sub_0006C6E0), and only once the
      * stage is running: the title's own zone checks would use up the budget. */
     if (ev_log_on() && from >= 0x0006C6E0u && from < 0x0006C840u && jsrf_now() > 60.0
-        && pt >= 0x10000u && pt < lim && zone >= 0x10000u && zone + 0x90u < lim
+        && xbox_guest_span(pt, 3 * sizeof(float)) && xbox_guest_span(zone, 0x90u)
         && ((g_eax && n_in < 24) || (!g_eax && n_out < 12))) {
         const float *p = (const float *)(m + pt), *z = (const float *)(m + zone);
         char line[640]; int len = 0, i;
@@ -5205,16 +5202,15 @@ void sub_0006C680(void)
 {
     static unsigned n_false;
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t self = g_ecx, a = GARG(1), b = GARG(2), from = GARG(0);
     sub_0006C680_gen();
-    if (ev_log_on() && self >= 0x10000u && self < lim && (g_eax || n_false < 4)) {
+    if (ev_log_on() && xbox_guest_span(self, 8u) && (g_eax || n_false < 4)) {
         uint32_t reg = *(const uint32_t *)(m + self + 4u);
         int k = 0;
         if (!g_eax) n_false++;
         fprintf(stderr, "[INZONE] t=%.2f flip %u (%u, %u) -> %u from %08X; regs:", jsrf_now(),
                 nv2a_gl_flips(), a, b, g_eax, from);
-        while (reg >= 0x10000u && reg + 0x190u < lim && k++ < 16) {
+        while (xbox_guest_span(reg, 0x190u) && k++ < 16) {
             const uint32_t *r = (const uint32_t *)(m + reg);
             fprintf(stderr, " [%08X id=%u task=%u in=%u]", reg, r[0x178 / 4], r[0x17C / 4], r[0x180 / 4]);
             reg = r[0x18C / 4];
@@ -5240,7 +5236,7 @@ static uint32_t spot_desc(const uint8_t *m, uint32_t id)
 {
     uint32_t e = *(const uint32_t *)(m + 0x2314B8u + (id & 0xFFu) * 4u);
     int guard = 0;
-    while (e >= 0x10000u && e + 0x110u < (64u << 20) && guard++ < 256) {
+    while (xbox_guest_span(e, 0x110u) && guard++ < 256) {
         if (*(const uint32_t *)(m + e + 0x9C) == id) return e;
         e = *(const uint32_t *)(m + e + 0x104);
     }
@@ -5256,7 +5252,7 @@ void sub_0003FEC0(void)
     uint32_t spot = g_ecx;
     int k = -1, i;
     if (on < 0) on = getenv("JSRF_SPOT_LOG") != NULL;
-    if (on && spot >= 0x10000u && spot + 0x100u < (64u << 20)) {
+    if (on && xbox_guest_span(spot, 0x100u)) {
         const uint32_t *w = (const uint32_t *)(m + spot);
         for (i = 0; i < nseen; i++) if (seen[i] == spot) { k = i; break; }
         if (k < 0 && nseen < 128) {
@@ -5275,7 +5271,7 @@ void sub_0003FEC0(void)
             fprintf(stderr, "\n");
             /* +0x54: its 0xB8-byte record (the stride the update walks). */
             { uint32_t rec = w[0x54 / 4];
-              if (rec >= 0x10000u && rec + 0xB8u < (64u << 20)) {
+              if (xbox_guest_span(rec, 0xB8u)) {
                   const uint32_t *r = (const uint32_t *)(m + rec);
                   fprintf(stderr, "[SPOT]   record %08X:", rec);
                   for (i = 0; i < 0xB8 / 4; i++) {
@@ -5311,7 +5307,7 @@ void sub_0003FEC0(void)
                           pad_now(), de, w[0x58 / 4], np, q[0xA0 / 4], q[0xA4 / 4], q[0xA8 / 4],
                           q[0xB8 / 4], q[0xBC / 4], q[0xE4 / 4], q[0xFC / 4],
                           w[0x8C / 4], w[0x90 / 4]);
-                  for (i2 = 0; i2 < np && i2 < 10 && pa >= 0x10000u && pa + i2 * 0xB8u + 0xB8u < (64u << 20); i2++) {
+                  for (i2 = 0; i2 < np && i2 < 10 && xbox_guest_span(pa, i2 * 0xB8u + 0xB8u); i2++) {
                       const float *pf = (const float *)(m + pa + i2 * 0xB8u);
                       fprintf(stderr, " %.2f@(%.0f %.0f %.0f)", pf[0x90 / 4], pf[0xA0 / 4], pf[0xA4 / 4], pf[0xA8 / 4]);
                   }
@@ -5328,7 +5324,7 @@ void sub_0003FEC0(void)
                   uint32_t np = q[0x98 / 4], pa = q[0x94 / 4], i2, mask = 0;
                   static uint32_t lastkey[128]; static double lastt[128];
                   float best = 1e9f;
-                  for (i2 = 0; i2 < np && i2 < 16 && pa >= 0x10000u && pa + (i2 + 1) * 0xB8u < (64u << 20); i2++) {
+                  for (i2 = 0; i2 < np && i2 < 16 && xbox_guest_span(pa, (i2 + 1) * 0xB8u); i2++) {
                       const float *b = (const float *)(m + pa + i2 * 0xB8u);
                       float worst = 1e9f; int j;
                       for (j = 0; j < 6; j++) {
@@ -5409,7 +5405,7 @@ void sub_00153EC0(void)
     float *m00 = (float *)((uint8_t *)g_xbox_mem_offset + 0x22E6B8u);
     if (wide_log()) {
         static uint32_t said;
-        if (g_ecx != said && g_ecx >= 0x10000u && g_ecx < (64u << 20)) {
+        if (g_ecx != said && xbox_guest_span(g_ecx, 4)) {
             said = g_ecx;
             fprintf(stderr, "[WIDE] t=%.1f camera device %08X, vtable %08X\n", pad_now(), g_ecx,
                     *(uint32_t *)((uint8_t *)g_xbox_mem_offset + g_ecx));
@@ -5459,12 +5455,12 @@ void sub_00154420(void)
     float *mf = NULL, keep[4];
     int i;
     if (state == 1 && wide_proj()) {
-        if (mat == 0xFFFFFFFFu && self >= 0x10000u && self + 0x68u < (64u << 20)) {
+        if (mat == 0xFFFFFFFFu && xbox_guest_span(self, 0x68u)) {
             uint32_t top = *(uint32_t *)(m + self + 0x64);
-            if (top >= 0x10000u && top + 4u < (64u << 20))
+            if (xbox_guest_span(top, 4u))
                 mat = *(uint32_t *)(m + top);
         }
-        if (mat >= 0x10000u && mat != 0xFFFFFFFFu && mat + 64u < (64u << 20)) {
+        if (xbox_guest_span(mat, 64u)) {
             float *p = (float *)(m + mat);
             /* Perspective: w comes from z (m23) and not from the constant
              * (m33). An orthographic projection is a 2D overlay -- left to
@@ -5501,7 +5497,6 @@ void sub_00042EE0(void)
     static int on = -1;
     static uint32_t seen[32]; static double when[32]; static int nseen;
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t mesh = g_ecx;
     static int skip = -1;
     if (on < 0) on = getenv("JSRF_GRF_LOG") != NULL;
@@ -5509,7 +5504,7 @@ void sub_00042EE0(void)
     if (skip) { g_esp += 4; return; }   /* A/B: which NV2A draw is the graffiti
                                          * (the callee's `ret` pops the return address) */
     sub_00042EE0_gen();
-    if (!on || mesh < 0x10000u || mesh + 0xC0u >= lim) return;
+    if (!on || !xbox_guest_span(mesh, 0xC0u)) return;
     {
         const uint32_t *w = (const uint32_t *)(m + mesh);
         double now = pad_now();
@@ -5519,13 +5514,13 @@ void sub_00042EE0(void)
         if (now - when[k] < 1.0) return;
         when[k] = now;
         fprintf(stderr, "[GRF] t=%.2f mesh %08X: +0 %08X +4 %08X +8 %08X", now, mesh, w[0], w[1], w[2]);
-        if (w[2] >= 0x10000u && w[2] + 16u < lim) {
+        if (xbox_guest_span(w[2], 16u)) {
             const uint32_t *tl = (const uint32_t *)(m + w[2]);
             fprintf(stderr, " (texlist n=%u id %08X %08X)", tl[0], tl[1], tl[2]);
         }
         for (i = 0; i < 2; i++) {
             uint32_t o = w[i];
-            if (o >= 0x10000u && o + 0x20u < lim) {
+            if (xbox_guest_span(o, 0x20u)) {
                 const uint32_t *b = (const uint32_t *)(m + o);
                 fprintf(stderr, " | +%d-> %08X %08X %08X %08X %08X", i * 4, b[0], b[1], b[2], b[3], b[4]);
             }
@@ -5536,28 +5531,28 @@ void sub_00042EE0(void)
            * is below [0x264F70]. */
           uint32_t tab = *(const uint32_t *)(m + 0x264F68u), cnt = *(const uint32_t *)(m + 0x264F70u);
           fprintf(stderr, " | stage0 handle %u (table %08X n %u)", t, tab, cnt);
-          if (t < cnt && tab >= 0x10000u && tab + 4u * cnt < lim) {
+          if (t < cnt && xbox_guest_span(tab, 4u * cnt)) {
               uint32_t tx = *(const uint32_t *)(m + tab + 4u * t);
               fprintf(stderr, " -> D3D tex %08X", tx);
-              if (tx >= 0x10000u && tx + 0x20u < lim) {
+              if (xbox_guest_span(tx, 0x20u)) {
                   const uint32_t *b = (const uint32_t *)(m + tx);
                   fprintf(stderr, " = common %08X data %08X lock %08X format %08X size %08X", b[0], b[1], b[2], b[3], b[4]);
               }
           } }
         { uint32_t r = *(const uint32_t *)(m + 0x251D7Cu);
-          if (r >= 0x10000u && r + 0x580u < lim)
+          if (xbox_guest_span(r, 0x580u))
               fprintf(stderr, " | fx %08X/%08X", *(const uint32_t *)(m + r + 0x544), *(const uint32_t *)(m + r + 0x56C));
           fprintf(stderr, " dev %08X vb? %08X draws %u", *(const uint32_t *)(m + 0x1F90C4u),
                   *(const uint32_t *)(m + 0x1F90C8u), *(const uint32_t *)(m + 0x251D40u));
           { uint32_t d = *(const uint32_t *)(m + 0x251D6Cu), d2 = *(const uint32_t *)(m + 0x1F90C4u);
-            if (d >= 0x10000u && d + 8u < lim) {
+            if (xbox_guest_span(d, 8u)) {
                 uint32_t vt = *(const uint32_t *)(m + d);
-                if (vt >= 0x10000u && vt + 0x150u < lim)
+                if (xbox_guest_span(vt, 0x150u))
                     fprintf(stderr, " | d3d %08X vt %08X +144 %08X", d, vt, *(const uint32_t *)(m + vt + 0x144));
             }
-            if (d2 >= 0x10000u && d2 + 8u < lim) {
+            if (xbox_guest_span(d2, 8u)) {
                 uint32_t vt = *(const uint32_t *)(m + d2);
-                if (vt >= 0x10000u && vt + 0x60u < lim)
+                if (xbox_guest_span(vt, 0x60u))
                     fprintf(stderr, " | drawer vt %08X +58 %08X", vt, *(const uint32_t *)(m + vt + 0x58));
             } } }
         fprintf(stderr, "\n[GRF]   parts (fadeA fadeB | offA offB):");
@@ -5725,7 +5720,7 @@ static void rcam_restore(uint8_t *m, uint32_t cam)
     int32_t *hd;
     if (!s_rcam.applied) return;
     s_rcam.applied = 0;
-    if (cam != s_rcam.cam || cam < 0x10000u || cam + 0x240u >= (64u << 20)) return;
+    if (cam != s_rcam.cam || !xbox_guest_span(cam, 0x240u)) return;
     e = (float *)(m + cam + 0x44);
     hd = (int32_t *)(m + cam + 0x228);
     if (memcmp(e, s_rcam.our_eye, sizeof s_rcam.our_eye) != 0) {
@@ -5764,7 +5759,7 @@ static void rcam_apply(uint8_t *m, uint32_t cam)
     }
     s_rcam.last = now;
     s_rcam.last_frame = s_rcam_frames;
-    if (cam < 0x10000u || cam + 0x240u >= (64u << 20)) return;
+    if (!xbox_guest_span(cam, 0x240u)) return;
     c = (const uint32_t *)(m + cam);
     if (dump_at == -2.0) {
         const char *d = getenv("JSRF_RCAM_DUMPCAM");
@@ -5936,11 +5931,10 @@ static void rcam_apply(uint8_t *m, uint32_t cam)
  * this tree's JSRF_CAM_LOG already covers camera diagnosis.) */
 static int cam_pad_steered(const uint8_t *m, uint32_t who)
 {
-    const uint32_t lim = 64u << 20;
     uint32_t drv = 0, ctl = 0, pad = DRV_NO_PAD;
-    if (who >= 0x10000u && who + 0x1000u < lim)
+    if (xbox_guest_span(who, 0x1000u))
         drv = *(const uint32_t *)(m + who + CHR_DRIVER);
-    if (drv >= 0x10000u && drv + 0x1000u < lim && *(const uint32_t *)(m + drv) == DRV_CLASS) {
+    if (xbox_guest_span(drv, 0x1000u) && *(const uint32_t *)(m + drv) == DRV_CLASS) {
         pad = *(const uint32_t *)(m + drv + DRV_PAD);
         ctl = *(const uint32_t *)(m + drv + DRV_CONTROL);
         return pad != DRV_NO_PAD && (ctl == DRV_PAD_PLAYS || ctl == DRV_PAD_RECORDED);
@@ -5964,7 +5958,6 @@ void sub_000A5070(void)
     static uint32_t last[10];
     static double next;
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t cam = g_ecx;
     if (on < 0) on = getenv("JSRF_CAM_LOG") != NULL;
     s_rcam_frames++;
@@ -5974,9 +5967,9 @@ void sub_000A5070(void)
      * option" above): +0xE3C read as 0, a mode-9 request read as 3. */
     uint32_t *gcam = NULL, *look = NULL;
     uint32_t sprayed = 0;
-    if (!cam_graffiti_on() && cam >= 0x10000u && cam + 0x240u < lim) {
+    if (!cam_graffiti_on() && xbox_guest_span(cam, 0x240u)) {
         uint32_t who = ((const uint32_t *)(m + cam))[0x24 / 4];
-        if (who >= 0x10000u && who + 0x1000u < lim && cam_pad_steered(m, who)) {
+        if (xbox_guest_span(who, 0x1000u) && cam_pad_steered(m, who)) {
             gcam = (uint32_t *)(uintptr_t)(m + who + CHR_GRAFFITI_CAM);
             sprayed = *gcam;
             *gcam = 0;
@@ -5988,17 +5981,17 @@ void sub_000A5070(void)
     sub_000A5070_gen();
     if (gcam) *gcam = sprayed;
     if (look) *look = CAM_MODE_LOOK;
-    if (cam >= 0x10000u && cam + 0x240u < lim)
+    if (xbox_guest_span(cam, 0x240u))
         s_cam_mode_now = ((const uint32_t *)(m + cam))[0x208 / 4];
     {
-      if (cam >= 0x10000u && cam + 0x240u < lim) {
+      if (xbox_guest_span(cam, 0x240u)) {
           uint32_t who = ((const uint32_t *)(m + cam))[0x24 / 4];
-          if (who >= 0x10000u && who + 0x1000u < lim)
+          if (xbox_guest_span(who, 0x1000u))
               test_hooks_step((uint8_t *)(uintptr_t)(m + who));
       } }
-    if (cam >= 0x10000u && cam + 0x240u < lim) {
+    if (xbox_guest_span(cam, 0x240u)) {
         uint32_t who = ((const uint32_t *)(m + cam))[0x24 / 4];
-        if (who >= 0x10000u && who + 0x1000u < lim) {
+        if (xbox_guest_span(who, 0x1000u)) {
             const float *chf = (const float *)(m + who);
             s_player_pos[0] = chf[0xCA4 / 4]; s_player_pos[1] = chf[0xCA8 / 4];
             s_player_pos[2] = chf[0xCAC / 4];
@@ -6009,9 +6002,9 @@ void sub_000A5070(void)
     mission_at_step();
     find_proj_step();
     wide_reapply_step();
-    if (cam >= 0x10000u && cam + 0x240u < lim) {
+    if (xbox_guest_span(cam, 0x240u)) {
         uint32_t who = ((const uint32_t *)(m + cam))[0x24 / 4];
-        if (who >= 0x10000u && who + 0x1000u < lim) {
+        if (xbox_guest_span(who, 0x1000u)) {
             /* The teleport no longer needs an autopilot to be set as well:
              * it was only ever called from inside that branch. */
             teleport_step((float *)(uintptr_t)(m + who));
@@ -6019,7 +6012,7 @@ void sub_000A5070(void)
                 auto_step((const float *)(m + cam), (const float *)(m + who));
         }
     }
-    if (!on || cam < 0x10000u || cam + 0x240u >= lim) return;
+    if (!on || !xbox_guest_span(cam, 0x240u)) return;
     {
         const uint32_t *c = (const uint32_t *)(m + cam);
         const float *cf = (const float *)(m + cam);
@@ -6029,7 +6022,7 @@ void sub_000A5070(void)
         now[0] = c[0x208 / 4]; now[1] = c[0x1E0 / 4]; now[2] = c[0x40 / 4];
         now[3] = c[0x98 / 4];  now[4] = c[0x1DC / 4];
         now[5] = now[6] = now[7] = now[8] = now[9] = 0;
-        if (tgt >= 0x10000u && tgt + 0x1000u < lim) {
+        if (xbox_guest_span(tgt, 0x1000u)) {
             const uint32_t *t = (const uint32_t *)(m + tgt);
             now[5] = t[0xE58 / 4]; now[6] = t[0xF18 / 4]; now[7] = t[0xEC8 / 4];
             now[8] = t[0xE38 / 4]; now[9] = t[0xE3C / 4];
@@ -6141,7 +6134,6 @@ extern void sub_000194B0(void);
 static double camwall_game_line(uint32_t cam, uint32_t scr, const double a[3], const double b[3])
 {
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     float *ends = (float *)(m + scr + CAM_WALL_LOCALS);
     uint32_t args[6], r, res;
     double len2 = 0, along = 0;
@@ -6157,7 +6149,7 @@ static double camwall_game_line(uint32_t cam, uint32_t scr, const double a[3], c
     g_ecx = CAM_WORLD;
     r = guest_call_cdecl(sub_000194B0, CAM_WALL_NEAR_RET, 2, args);
     res = *(uint32_t *)(m + scr);
-    if (res < 0x10000u || res + CAM_WALL_POINT_2 + 3 * sizeof(float) >= lim) {
+    if (!xbox_guest_span(res, CAM_WALL_POINT_2 + 3 * sizeof(float))) {
         static int once;
         if (res && !once++) fprintf(stderr, "[CAMWALL] wall test gave %08X; no wall test\n", res);
         return 1.0;
@@ -6198,7 +6190,7 @@ static void camera_walls(uint32_t cam, struct camwall *w)
     int k, by;
     /* The camera device, as the widescreen re-set checks it: not set yet,
      * the view's size is not known, and only the eye's line is tested. */
-    if (s_cam_dev < 0x10000u || s_cam_dev + DEV_TAN_HALF + sizeof(float) >= (64u << 20)
+    if (!xbox_guest_span(s_cam_dev, DEV_TAN_HALF + sizeof(float))
      || *(const uint32_t *)(m + s_cam_dev) != DEV_CLASS)
         half = ahead = 0;
     else {
@@ -6257,17 +6249,16 @@ extern void sub_000A6100_gen(void);
 void sub_000A6100(void)
 {
     uint8_t *m = (uint8_t *)g_xbox_mem_offset;
-    const uint32_t lim = 64u << 20;
     uint32_t cam = g_ecx, who = 0, asked = 0, mode;
     int behind;
     struct camwall *w;
-    if (cam >= 0x10000u && cam + 0x240u < lim) {
+    if (xbox_guest_span(cam, 0x240u)) {
         who = *(uint32_t *)(m + cam + CAM_FOLLOWS);
-        if (who >= 0x10000u && who + 0x1000u < lim) asked = *(uint32_t *)(m + who + CHR_CAM_BEHIND);
+        if (xbox_guest_span(who, 0x1000u)) asked = *(uint32_t *)(m + who + CHR_CAM_BEHIND);
     }
     sub_000A6100_gen();
     if (!cam_walls_on()) return;
-    if (cam < 0x10000u || cam + 0x240u >= lim) return;
+    if (!xbox_guest_span(cam, 0x240u)) return;
     mode = ((const uint32_t *)(m + cam))[CAM_MODE / 4];
     behind = asked && !*(uint32_t *)(m + who + CHR_CAM_BEHIND);
     /* The game's own eye: its state goes with its mode, and starts again

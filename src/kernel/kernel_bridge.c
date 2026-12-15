@@ -1294,7 +1294,7 @@ static void bridge_HalReturnToFirmware(void)
         fprintf(stderr, "  [KERNEL] exit requested, guest esp=0x%08X:\n", g_esp);
         for (i = 0; i < 200; i++) {
             uint32_t a = g_esp + i * 4;
-            if (a < 0x00010000u || a >= 0x04000000u) break;
+            if (!xbox_guest_span(a, 48)) break;
             fprintf(stderr, "    GS %08X %08X\n", a,
                     *(const uint32_t *)(mem + a));
         }
