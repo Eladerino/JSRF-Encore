@@ -101,11 +101,6 @@ Already working in development builds on real hardware:
 picture, Remade HUD chosen explicitly, frame rate counter on for testing.
 Only the health, cans, gauge and boost pieces are new.*
 
-![Real hardware capture from the same HUD test build and stretched picture, with the speed gauge lit pink and BOOST READY still shown. The frame rate counter was on for testing](docs/images/hud-hardware-gauge.jpg)
-
-*The same test build later in the same run, with the speed gauge lit. This is
-not a true widescreen capture and it is not a performance claim.*
-
 
 Still being worked on or waiting on a clean hardware test:
 
@@ -671,8 +666,8 @@ empty tables in their place.
 - [SMAA](https://github.com/iryoku/smaa), the anti-aliasing filter.
 - devkitPro and libnx, the homebrew toolchain and library the Switch build
   is made with.
-- The JSRF Encore banner is our own drawing, set in Inter (OFL), with its
-  source in `docs/branding/`. The title lettering in the upstream banner
+- The JSRF Encore banner is our own drawing, lettered in Sedgwick Ave
+  Display and Inter (both OFL), with its source in `docs/branding/`. The title lettering in the upstream banner
   (`docs/images/banner.png`) is [Nise JSRF](https://www.dafont.com/nisejsrf.font),
   a free font by Yoyo.
 - Smilebit and SEGA, who made the game.
