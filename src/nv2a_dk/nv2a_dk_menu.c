@@ -1775,7 +1775,7 @@ static const DkRow k_dev_rows[] = {
     CHECKA("SAMPLER", "Sample where the engine's threads spend their time (a CPU sampler: each thread's program counter is read every 2 ms, and the busiest addresses land in the log every 10 seconds). From the next start; kept in options.txt.", sw_get, sw_set, SW_SAMPLE),
     CHECKA("PUSHBUFFER CALL SNAPSHOT", "Snapshot pushbuffer calls in the profile. From the next start; kept in options.txt.", sw_get, sw_set, SW_CALLSNAP),
     CHECKA("SPIN LOG", "Log the guest's make-space spin poll, once a second. It does nothing unless FAST GPU (ENGINE section) is also on. From the next start; kept in options.txt.", sw_get, sw_set, SW_SPIN),
-    CHECKA("GPU FENCE BLOCK LOG", "Dump the GPU fence block (its address and 24 words, raw) to the log once a second, so a run's semaphore state can be eyeballed. In this build that is all the switch does: the semaphore-release logging it is named for lives in the other pushbuffer executor, which this build does not use. From the next start; kept in options.txt.", sw_get, sw_set, SW_SEMLOG),
+    CHECKA("GPU FENCE BLOCK DUMP", "Dump the GPU fence block (its address and 24 words, raw) to the log once a second, so a run's semaphore state can be eyeballed. In this build that is all the switch does: the semaphore-release logging its options.txt key is named for lives in the other pushbuffer executor, which this build does not use. From the next start; kept in options.txt.", sw_get, sw_set, SW_SEMLOG),
     CHECKA("FENCE WAIT LOG", "Log each time the game waits on a GPU fence: the value it waited for, how far the renderer had got, and how long the wait ran. From the next start; kept in options.txt.", sw_get, sw_set, SW_FENCELOG),
     SECTION("ENGINE (RESTART)"),
     CHECKA("FAST GPU", "Acknowledge the GPU's work without waiting for the full flush. From the next start; kept in options.txt.", sw_get, sw_set, SW_FASTGPU),
@@ -1802,9 +1802,9 @@ static const DkRow k_dev_rows[] = {
     CHECKA("PB BULK INDEX RUNS", "Copy long runs of index writes in one go instead of word by word. From the next start; kept in options.txt.", sw_get, sw_set, SW_BULK),
     CHECKA("PB SKIP CALLS", "Skip guest call values while scanning a pushbuffer instead of treating them as commands. From the next start; kept in options.txt.", sw_get, sw_set, SW_NOCALL),
     CHECKA("PB SURVEY", "Log pushbuffer shapes whole instead of walking them command by command: a survey tool for counting, not a playing mode. From the next start; kept in options.txt.", sw_get, sw_set, SW_PBSCAN),
-    CHECKA("EAGER PB COPY", "Answer the game's GPU acknowledgement from the command word alone, the moment it changes, instead of after the walk. Off is the normal way. From the next start; kept in options.txt.", sw_get, sw_set, SW_EAGER),
+    CHECKA("EAGER PB COPY", "While the walk runs, copy any ring words the game has just handed over and move the read pointer on as soon as they are copied, instead of once per lap. Off is the normal way. From the next start; kept in options.txt.", sw_get, sw_set, SW_EAGER),
     CHECKA("ACK THREAD PRIORITY", "Run the acknowledgement thread at top priority, so fence waits are answered as soon as the GPU state moves. From the next start; kept in options.txt.", sw_get, sw_set, SW_ACKPRIO),
-    CHECKA("FENCE MIRROR", "Mirror the GPU semaphore values into guest memory from the acknowledgement thread. Off in this build: the executor writes the real values itself. From the next start; kept in options.txt.", sw_get, sw_set, SW_FENCEMIRROR),
+    CHECKA("FENCE MIRROR", "Mirror the GPU semaphore values into guest memory from the acknowledgement thread. Off in this build: the executor writes the real values itself. On answers every fence before the work behind it is read, which lets the game rewrite buffers that are still being drawn, so only for comparing. From the next start; kept in options.txt.", sw_get, sw_set, SW_FENCEMIRROR),
 };
 
 /* Page order (build I, Brandon's call): Display first -- it is
