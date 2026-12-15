@@ -298,6 +298,11 @@ write_default_options() {
         "RECOMP_DK_POST_CRT=0" \
         "RECOMP_DK_POST_VIGNETTE=0" \
         "" \
+        "# Smooth cut-out edges: 1 removes the dark outline leaves and" \
+        "# fences get above scale=1, at a little memory. The Graphics" \
+        "# page's SMOOTH CUT-OUT EDGES row. Read at start." \
+        "RECOMP_DK_DXT_FIX=0" \
+        "" \
         "# Frame rate cap: 60 as on the Xbox. 0 removes the cap (testing only)." \
         "fps=60" \
         "" \
