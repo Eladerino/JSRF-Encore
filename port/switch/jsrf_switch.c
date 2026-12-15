@@ -579,6 +579,7 @@ static const struct { const char *name, *var; int presence; } k_opts[] = {
     { "clock_cpu",    "JSRF_CLOCK_CPU",      0 },
     { "clock_gpu",    "JSRF_CLOCK_GPU",      0 },
     { "clock_mem",    "JSRF_CLOCK_MEM",      0 },
+    { "clock_floor",  "JSRF_CLOCK_FLOOR",    0 },
     { "dkserver",     "JSRF_DKSERVER",       0 },
     { "fast_gpu",     "RECOMP_NV2A_FLUSH_ACK", 0 },
     { "nintendo_layout", "RECOMP_NINTENDO_LAYOUT", 0 },
@@ -1016,6 +1017,137 @@ static void clock_check_once(void)
     }
 }
 
+/* ---- clock floor: raise-only to stock, handheld only, default on ----
+ *
+ * Why: a boot can draw GPU 307 MHz instead of 384 (the "lottery",
+ * roughly one boot in three on the test console). A run on that draw
+ * fails the stock-clock gate and has to be thrown away and rebooted,
+ * which costs flights a lot of time. clock_check_once() above
+ * fixed it at start, but it is off by default, so players and every
+ * flight without clock_watch=1 still drew the short straw.
+ *
+ * What: at boot and then every 2 s (the perf reporter's round), read
+ * the three rates; in handheld mode, any domain that reads BELOW its
+ * floor is set back to the floor. The floor is stock (1020 / 384 /
+ * 1331.2 MHz), or a lower clock_cpu/gpu/mem override when clock_watch
+ * is on, so a deliberate under-clock test is not undone. It never
+ * lowers a rate and never sets above the floor, so a boosted title or
+ * a sys-clk overclock is left alone and still shows in the [SWPERF]
+ * clocks line: the two reasons the old check stayed off by default (it
+ * could fight sys-clk, and it could hide a boosted launch title by
+ * pulling it back to stock) do not apply to a raise-only floor.
+ * Docked it does nothing (docked rates are above these floors anyway,
+ * and the dock is the system's call). Every correction is logged.
+ *
+ * Tug-of-war guard: if something keeps pulling a rate back down
+ * (sys-clk set below stock, say), a 4th apply event inside 60 s stands
+ * the floor down for the rest of the boot, logged, rather than fight.
+ *
+ * The rule is the one the SPM port ships and has run on hardware
+ * (raise-only to stock, handheld only, stand down on a tug-of-war),
+ * written here around JSRF's own clock helpers.
+ * clock_floor=0 in options.txt turns it off.
+ *
+ * clock_floor_decide() is kept free of libnx calls so the host test
+ * (tests/clock_floor) can compile it verbatim. */
+typedef struct {
+    u64 apply_tick[3];   /* ticks of the last three apply events, oldest first */
+    int applies;         /* apply events this boot */
+    int stood_down;      /* the tug-of-war guard fired: inactive for the boot */
+} ClockFloor;
+
+/* Returns a mask of the domains (bit i = k_clock_mods[i]) to raise to
+ * floor_hz[i] now, 0 for nothing to do, or -1 when this call stood the
+ * floor down. A domain that read 0 (unreadable) is never touched. */
+static int clock_floor_decide(ClockFloor *f, const u32 hz[3], const u32 floor_hz[3],
+                              u64 now, u64 window)
+{
+    int i, mask = 0;
+    if (f->stood_down) return 0;
+    for (i = 0; i < 3; i++)
+        if (hz[i] != 0 && hz[i] < floor_hz[i]) mask |= 1 << i;
+    if (!mask) return 0;
+    if (f->applies >= 3 && now - f->apply_tick[0] < window
+        && now - f->apply_tick[1] < window && now - f->apply_tick[2] < window) {
+        f->stood_down = 1;
+        return -1;
+    }
+    f->applies++;
+    f->apply_tick[0] = f->apply_tick[1];
+    f->apply_tick[1] = f->apply_tick[2];
+    f->apply_tick[2] = now;
+    return mask;
+}
+/* ---- end clock_floor_decide ---- */
+
+static ClockFloor s_floor;
+static int s_floor_on = -1;   /* -1: options not read yet */
+static u32 s_floor_hz[3] = { 1020000000u, 384000000u, 1331200000u };
+
+/* Rates in Hz, not truncated MHz: stock EMC is 1331.2 MHz, and a floor
+ * of 1331.0 would never match a read. Returns how many were read. */
+static int clocks_read_hz(u32 hz[3])
+{
+    int i, n = 0;
+    if (!clocks_init_ok()) return 0;
+    for (i = 0; i < 3; i++) {
+        ClkrstSession s;
+        hz[i] = 0;
+        if (R_SUCCEEDED(clkrstOpenSession(&s, k_clock_mods[i].id, 3))) {
+            if (R_FAILED(clkrstGetClockRate(&s, &hz[i]))) hz[i] = 0;
+            clkrstCloseSession(&s);
+        }
+        if (hz[i]) n++;
+    }
+    return n;
+}
+
+static void clock_floor_step(void)
+{
+    u32 hz[3];
+    int mask, i;
+    if (s_floor_on < 0) {
+        const char *e = getenv("JSRF_CLOCK_FLOOR");
+        const char *w = getenv("JSRF_CLOCK_WATCH");
+        s_floor_on = !(e && atoi(e) == 0);
+        /* clock_watch's overrides are already capped at stock; a lower
+         * one becomes that domain's floor. */
+        if (w && atoi(w) != 0)
+            for (i = 0; i < 3; i++)
+                if (s_clock_want_mhz[i] < k_clock_mods[i].stock_mhz)
+                    s_floor_hz[i] = s_clock_want_mhz[i] * 1000000u;
+        if (!s_floor_on)
+            fprintf(stderr, "[SWITCH] clockfloor: off (clock_floor=0)\n");
+        else if (!clocks_init_ok())
+            fprintf(stderr, "[SWITCH] clockfloor: rates not readable, floor inactive\n");
+        else
+            fprintf(stderr, "[SWITCH] clockfloor: on, handheld floor cpu %u, gpu %u, mem %u MHz\n",
+                    s_floor_hz[0] / 1000000u, s_floor_hz[1] / 1000000u, s_floor_hz[2] / 1000000u);
+    }
+    if (!s_floor_on || s_floor.stood_down || !clocks_init_ok()) return;
+    if (appletGetOperationMode() != AppletOperationMode_Handheld) return;
+    if (clocks_read_hz(hz) == 0) return;
+    mask = clock_floor_decide(&s_floor, hz, s_floor_hz, armGetSystemTick(),
+                              armGetSystemTickFreq() * 60);
+    if (mask < 0) {
+        fprintf(stderr, "[SWITCH] clockfloor: tug-of-war, %d applies in 60 s, standing down for this boot\n",
+                s_floor.applies + 1);
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        ClkrstSession s;
+        int ok = 0;
+        if (!(mask & (1 << i))) continue;
+        if (R_SUCCEEDED(clkrstOpenSession(&s, k_clock_mods[i].id, 3))) {
+            ok = R_SUCCEEDED(clkrstSetClockRate(&s, s_floor_hz[i]));
+            clkrstCloseSession(&s);
+        }
+        fprintf(stderr, "[SWITCH] clockfloor: %s %u -> %u MHz%s (apply #%d)\n",
+                k_clock_mods[i].name, hz[i] / 1000000u, s_floor_hz[i] / 1000000u,
+                ok ? "" : " refused", s_floor.applies);
+    }
+}
+
 /* [VBLJIT] accumulator reader (kernel_bridge.c; declared in
  * nv2a_backend.h, which this TU does not include). */
 extern int kernel_vblank_jitter(double *, double *, double *);
@@ -1072,6 +1204,7 @@ static void perf_reporter(void *arg)
                 fprintf(stderr, "[VBLJIT] n=%d mean=%.0f p50=%.0f p90=%.0f\n",
                         vjn, vjm, vjp50, vjp90);
         }
+        clock_floor_step();
         if (round % 15 == 0) log_clocks();
     }
 }
@@ -1451,6 +1584,7 @@ int nv_switch_main(int argc, char **argv, int (*host)(void))
     /* The main thread only waits from here on, but it may wait anywhere. */
     svcSetThreadCoreMask(CUR_THREAD_HANDLE, 0, app_core_mask());
     clock_check_once();
+    clock_floor_step();   /* the boot check: before the engine's first frame */
     start_perf_log();
 
     call.host = host;

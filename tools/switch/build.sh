@@ -341,6 +341,12 @@ write_default_options() {
         "# clock_gpu=384 clock_mem=1331." \
         "clock_watch=0" \
         "" \
+        "# 1 = in handheld mode, raise any clock that reads below stock" \
+        "# back to stock (fixes a boot that drew GPU 307 MHz). It never" \
+        "# lowers a clock, so sys-clk overclocks are left alone, and it" \
+        "# does nothing docked. 0 = never touch the clocks." \
+        "clock_floor=1" \
+        "" \
         "# Log time spent busy-waiting (spinning)." \
         "JSRF_SPIN_LOG=0" \
         "" \
