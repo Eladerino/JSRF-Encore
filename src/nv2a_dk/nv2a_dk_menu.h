@@ -13,6 +13,8 @@ enum {
     DK_MENU_CANCEL   = 1u << 5,
     DK_MENU_TAB_LEFT = 1u << 6,
     DK_MENU_TAB_RIGHT= 1u << 7,
+    DK_MENU_SEC_PREV = 1u << 8,  /* ZL: the GRAFFITI look's section step back */
+    DK_MENU_SEC_NEXT = 1u << 9,  /* ZR: and on */
 };
 
 int  xbox_MenuIsOpen(void);
