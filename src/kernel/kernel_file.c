@@ -1223,7 +1223,7 @@ static NTSTATUS errno_to_status(int e)
  * beside the game folder for the purpose. */
 static int switch_dir_fd(void)
 {
-    static const char ph[] = "sdmc:/switch/jsrf-unleashed/.dir-handle";
+    static const char ph[] = "sdmc:/switch/jsrf-encore/.dir-handle";
     int fd = open(ph, O_RDONLY);
     if (fd < 0) {
         int c = open(ph, O_WRONLY | O_CREAT, 0644);

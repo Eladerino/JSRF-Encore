@@ -442,11 +442,11 @@ static const char *legacy_value(intptr_t a, char *buf, size_t n)
     int p = legacy_files();
     (void)a;
     if (p == 3)
-        snprintf(buf, n, "env.txt AND env SIT BESIDE options.txt AND ARE READ AFTER IT, SO THEIR LINES WIN OVER THE MENU'S. IF A CHANGE HERE SEEMS TO BE IGNORED, DELETE BOTH FROM THE jsrf-unleashed FOLDER.");
+        snprintf(buf, n, "env.txt AND env SIT BESIDE options.txt AND ARE READ AFTER IT, SO THEIR LINES WIN OVER THE MENU'S. IF A CHANGE HERE SEEMS TO BE IGNORED, DELETE BOTH FROM THE jsrf-encore FOLDER.");
     else if (p == 2)
-        snprintf(buf, n, "env SITS BESIDE options.txt AND IS READ AFTER IT, SO ITS LINES WIN OVER THE MENU'S. IF A CHANGE HERE SEEMS TO BE IGNORED, DELETE env FROM THE jsrf-unleashed FOLDER.");
+        snprintf(buf, n, "env SITS BESIDE options.txt AND IS READ AFTER IT, SO ITS LINES WIN OVER THE MENU'S. IF A CHANGE HERE SEEMS TO BE IGNORED, DELETE env FROM THE jsrf-encore FOLDER.");
     else
-        snprintf(buf, n, "env.txt SITS BESIDE options.txt AND IS READ AFTER IT, SO ITS LINES WIN OVER THE MENU'S. IF A CHANGE HERE SEEMS TO BE IGNORED, DELETE env.txt FROM THE jsrf-unleashed FOLDER.");
+        snprintf(buf, n, "env.txt SITS BESIDE options.txt AND IS READ AFTER IT, SO ITS LINES WIN OVER THE MENU'S. IF A CHANGE HERE SEEMS TO BE IGNORED, DELETE env.txt FROM THE jsrf-encore FOLDER.");
     return buf;
 }
 static const DkRow k_file_rows[] = {
@@ -826,7 +826,7 @@ static int  map_avail(intptr_t a) { (void)a; return recomp_map_jump_available();
 /* ── Custom tracks: scan storage ─────────────────────────────────────
  * The scan itself lives with the Music rows below, but row_nchoices
  * reads the count, so the storage is declared here. */
-#define CUSTOM_DIR "sdmc:/switch/jsrf-unleashed/custom_tracks"
+#define CUSTOM_DIR "sdmc:/switch/jsrf-encore/custom_tracks"
 #define CUSTOM_MAX 64
 #define CUSTOM_NAME_MAX 96
 static char s_custom_leaf[CUSTOM_MAX][CUSTOM_NAME_MAX];

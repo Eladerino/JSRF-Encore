@@ -1895,7 +1895,7 @@ static int district_custom_leaf_ok(const char *leaf)
     long total;
     uint32_t rate, samples;
     snprintf(path, sizeof path,
-             "sdmc:/switch/jsrf-unleashed/custom_tracks/%s", leaf);
+             "sdmc:/switch/jsrf-encore/custom_tracks/%s", leaf);
     f = fopen(path, "rb");
     if (!f) return 0;
     rd = fread(hdr, 1, sizeof hdr, f);
@@ -2651,7 +2651,7 @@ static void music_custom_step(uint32_t flow, double state_at, double now)
         idb8 = *(uint32_t *)(m + sm + 0xB8u);
     }
     __atomic_store_n(&s_menu_custom_seq, recomp_music_now_seq(), __ATOMIC_RELEASE);
-    snprintf(abs, sizeof abs, "sdmc:/switch/jsrf-unleashed/custom_tracks/%s",
+    snprintf(abs, sizeof abs, "sdmc:/switch/jsrf-encore/custom_tracks/%s",
              s_menu_custom_leaf);
     xbox_custom_track_arm(abs);
     { uint32_t a[3]; a[0] = 0x3Cu; a[1] = 0; a[2] = 1;
@@ -2801,7 +2801,7 @@ static void music_district_step(uint32_t flow, double state_at, double now)
             fprintf(stderr, "[DISTRICT] file override -> USE AREA MIX (a mix rewrites the carrier stream)\n");
         }
         snprintf(abs, sizeof abs,
-                 "sdmc:/switch/jsrf-unleashed/custom_tracks/%s", leaf);
+                 "sdmc:/switch/jsrf-encore/custom_tracks/%s", leaf);
         xbox_custom_track_arm(abs);
         { uint32_t a[3]; a[0] = 0x3Cu; a[1] = 0; a[2] = 1;
           fprintf(stderr, "[DISTRICT] t=%.2f tid %u esp %08X: PlayBGM(60, 0, 1) -- carrier SET 01A for assigned '%s', mission %08X\n",

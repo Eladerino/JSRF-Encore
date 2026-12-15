@@ -45,7 +45,7 @@
 #              WORK_DIR): the .nro, a fresh options.txt at the release
 #              defaults, READ-ME-FIRST.txt, an empty game/ folder and the
 #              license texts (LICENSE, NOTICE, LICENSES/) under
-#              switch/jsrf-unleashed/, for a GitHub release. Build with
+#              switch/jsrf-encore/, for a GitHub release. Build with
 #              the release tag checked out.
 #   EXPORT_DIR  a folder the finished .nro is also copied to, for dragging
 #              onto the SD card (default under WSL: Switch Ports\JSRF\jsrf-unleashed-switch
@@ -53,7 +53,7 @@
 #              is replaced there; options.txt (written once, with every
 #              option) and anything else kept there stays put.
 #
-# Output: $WORK_DIR/dist/switch/jsrf-unleashed/ ready to copy to the
+# Output: $WORK_DIR/dist/switch/jsrf-encore/ ready to copy to the
 # SD card, plus $WORK_DIR/dist/debug/ with the .elf and linker map
 # (keep them: crash addresses resolve against them), and full logs in
 # $WORK_DIR/logs/.
@@ -230,10 +230,10 @@ MAP="$(find "$WORK_DIR/build-switch" -name 'jsrf_recomp.map' | head -1)"
 
 # ---------------------------------------------------------------- packaging
 say "packaging"
-DIST="$WORK_DIR/dist/switch/jsrf-unleashed"
+DIST="$WORK_DIR/dist/switch/jsrf-encore"
 rm -rf "$WORK_DIR/dist"
 mkdir -p "$DIST/game" "$WORK_DIR/dist/debug"
-cp "$NRO" "$DIST/jsrf-unleashed.nro"
+cp "$NRO" "$DIST/jsrf-encore.nro"
 cp -r "$WORK_DIR/game_extracted/." "$DIST/game/"
 [ -n "$ELF" ] && cp "$ELF" "$WORK_DIR/dist/debug/jsrf_recomp.elf"
 [ -n "$MAP" ] && cp "$MAP" "$WORK_DIR/dist/debug/jsrf_recomp.map"
@@ -241,8 +241,14 @@ cat > "$DIST/READ-ME-FIRST.txt" <<'EOF'
 JSRF Encore for Switch
 (the Switch port of JuMatt's JSRF Unleashed)
 
-Copy this whole folder to the SD card as sdmc:/switch/jsrf-unleashed/
+Copy this whole folder to the SD card as sdmc:/switch/jsrf-encore/
 (so the .nro sits in that folder, beside game/).
+
+Coming from v0.5.7 or earlier, when the folder was
+sdmc:/switch/jsrf-unleashed/? Copy this folder over as above and
+launch it. The first launch moves your saves, settings, custom tracks
+and game files into the new folder and leaves a note in the old one
+saying what, if anything, stayed behind.
 
 Launch through title takeover: hold R while starting any installed
 game, then pick JSRF Encore from the homebrew menu. Applet mode
@@ -253,7 +259,7 @@ Media/). If game/ ever contains only a single .iso instead, the
 first launch checks it and unpacks it into the folder.
 
 The run log is off by default. If you set log=1 in options.txt,
-each run's log lands in sdmc:/switch/jsrf-unleashed/Logs/last-run.log.
+each run's log lands in sdmc:/switch/jsrf-encore/Logs/last-run.log.
 EOF
 # ---------------------------------------------------------------- options.txt
 # Every option written out at its release default, with a note on each:
@@ -263,7 +269,7 @@ write_default_options() {
     printf '%s\r\n' \
         "# JSRF Encore for Switch -- options" \
         "# Change a value, save, and copy this file to the SD card beside" \
-        "# jsrf-unleashed.nro. 1 means on, 0 means off. Lines starting with #" \
+        "# jsrf-encore.nro. 1 means on, 0 means off. Lines starting with #" \
         "# are notes and are ignored. The log's [SWITCH] options: line shows" \
         "# what was read." \
         "" \
@@ -410,12 +416,12 @@ fi
 if [ -n "$EXPORT_DIR" ] && [ "$EXPORT_DIR" != "none" ]; then
     say "copying the .nro to $EXPORT_DIR"
     mkdir -p "$EXPORT_DIR"
-    cp "$DIST/jsrf-unleashed.nro" "$EXPORT_DIR/jsrf-unleashed.nro"
+    cp "$DIST/jsrf-encore.nro" "$EXPORT_DIR/jsrf-encore.nro"
     cat > "$EXPORT_DIR/READ-ME.txt" <<'EOF'
 Drag everything in this folder (except this file) onto the SD card's
-switch/jsrf-unleashed/ folder, replacing what is there.
+switch/jsrf-encore/ folder, replacing what is there.
 
-jsrf-unleashed.nro  is replaced by every build.
+jsrf-encore.nro  is replaced by every build.
 options.txt         every option, in Notepad. Made once, then yours: the build
                     never overwrites it. (It replaces env.txt and settings;
                     delete those from here and from the card.)
@@ -433,7 +439,7 @@ fi
 
 # ---------------------------------------------------------------- release zip
 # RELEASE=1: the zip to attach to a GitHub release, laid out as the SD
-# card wants it (switch/jsrf-unleashed/). It holds the .nro, a fresh
+# card wants it (switch/jsrf-encore/). It holds the .nro, a fresh
 # options.txt at the release defaults (never the export folder's own
 # options.txt: that one is the tester's, with whatever diagnostics were
 # turned on), READ-ME-FIRST.txt, an empty game/ folder for a fresh
@@ -450,10 +456,10 @@ if [ "${RELEASE:-0}" = "1" ]; then
                  "the zip and the .nro's version say so." ;;
     esac
     REL_ROOT="$WORK_DIR/release"
-    REL_DIR="$REL_ROOT/switch/jsrf-unleashed"
+    REL_DIR="$REL_ROOT/switch/jsrf-encore"
     rm -rf "$REL_ROOT"
     mkdir -p "$REL_DIR/game"
-    cp "$DIST/jsrf-unleashed.nro" "$REL_DIR/jsrf-unleashed.nro"
+    cp "$DIST/jsrf-encore.nro" "$REL_DIR/jsrf-encore.nro"
     write_default_options "$REL_DIR/options.txt"
     cp "$DIST/READ-ME-FIRST.txt" "$REL_DIR/READ-ME-FIRST.txt"
     cp "$FORK_DIR/LICENSE" "$FORK_DIR/NOTICE" "$REL_DIR/"
@@ -481,9 +487,9 @@ PY
 fi
 
 say "done"
-echo "nro:  $DIST/jsrf-unleashed.nro ($(stat -c%s "$DIST/jsrf-unleashed.nro") bytes)"
-echo "sha:  $(sha256sum "$DIST/jsrf-unleashed.nro" | cut -d' ' -f1)"
-echo "copy: $WORK_DIR/dist/switch/jsrf-unleashed  ->  sdmc:/switch/jsrf-unleashed"
+echo "nro:  $DIST/jsrf-encore.nro ($(stat -c%s "$DIST/jsrf-encore.nro") bytes)"
+echo "sha:  $(sha256sum "$DIST/jsrf-encore.nro" | cut -d' ' -f1)"
+echo "copy: $WORK_DIR/dist/switch/jsrf-encore  ->  sdmc:/switch/jsrf-encore"
 echo "logs: $WORK_DIR/logs/ (send these back if anything failed)"
 if [ -n "${JSRF_GEN_OPT:-}" ]; then
     echo "code: generated code built with devkitPro's flags, then $JSRF_GEN_OPT (JSRF_GEN_OPT)"

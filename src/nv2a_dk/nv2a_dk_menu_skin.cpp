@@ -2,7 +2,7 @@
 //
 // What the approved mock-2 direction (Stage-0 mocks, Nov 5) is made
 // of, all of it decoded at runtime from the player's own copy of
-// the game, from sdmc:/switch/jsrf-unleashed/game/Media/:
+// the game, from sdmc:/switch/jsrf-encore/game/Media/:
 //
 //   * the JSRF pentagon badge ......... Title/TitleE.dat, child 3
 //   * the UI font's Latin page ........ Font/jetfont.dat, child 4
@@ -633,7 +633,7 @@ ImTextureData *register_rgba(const uint8_t *rgba, int w, int h)
 bool dk_menu_skin_init(void)
 {
     if (g_skin_ok) return true;
-    if (!load_core("sdmc:/switch/jsrf-unleashed/game/Media/")) return false;
+    if (!load_core("sdmc:/switch/jsrf-encore/game/Media/")) return false;
     g_atlas_tex = register_rgba(g_atlas, kAtlasW, kAtlasH);
     g_font_tex = register_rgba(g_font, 256, 256);
     free(g_atlas);
