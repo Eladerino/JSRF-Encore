@@ -26,6 +26,7 @@
 // now; the settings stores are plain files and the engine requests
 // are the same cross-thread latches the core always used.
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -294,6 +295,73 @@ void plate(const char *label, ImVec2 size, ImVec4 bg, ImVec4 fg)
     ImGui::PopStyleColor(4);
 }
 
+/* ── The GRAFFITI look (MENU LOOK on the Display page) ──
+ * Two marks, both taken from what the game is about rather than
+ * from new colours: the palette stays the one above. The focused
+ * row is sprayed on, the way a tag goes on a wall in the game --
+ * soft overspray at its edges, a tail where the can moves off, and
+ * paint run down from it -- and the page tabs go on as stickers, the
+ * same slapped-on language the skin's badge sticker already speaks
+ * over the panel corner. CLASSIC never reaches any of this. */
+
+/* Turn the vertices dl gained since vtx0 about c by rad: ImGui has
+ * no rotated primitives, so a sticker is drawn square and then put
+ * on a little crooked. */
+void rotate_since(ImDrawList *dl, int vtx0, ImVec2 c, float rad)
+{
+    const float cs = cosf(rad), sn = sinf(rad);
+    for (int k = vtx0; k < dl->VtxBuffer.Size; k++) {
+        ImVec2 &q = dl->VtxBuffer[k].pos;
+        const float x = q.x - c.x, y = q.y - c.y;
+        q = ImVec2(c.x + x * cs - y * sn, c.y + x * sn + y * cs);
+    }
+}
+
+/* The selection band as a stroke of spray paint over p0..p1. seed
+ * (the row index) shapes the ragged edge and places the runs, so each
+ * row's paint is its own and keeps still while the row holds focus. */
+void spray_band(ImDrawList *dl, ImVec2 p0, ImVec2 p1, int seed, float u)
+{
+    /* The paint: the band's teal lifted a quarter of the way toward
+     * the cyan, the colour the game's own loading screen is laid in
+     * (see the spray stripe above), so the stroke reads as paint on
+     * the dark pane rather than as the pane's shadow. */
+    const ImVec4 pc{kSelBand.x * 0.75f + kCyan.x * 0.25f, kSelBand.y * 0.75f + kCyan.y * 0.25f,
+                    kSelBand.z * 0.75f + kCyan.z * 0.25f, 1.0f};
+    const ImU32 solid = u32(pc);
+    const ImU32 mist = u32(ImVec4(pc.x, pc.y, pc.z, 0.45f)), clear = u32(ImVec4(pc.x, pc.y, pc.z, 0.0f));
+    const float tail = 36.0f * u;  /* where the can moves off: the paint thins out */
+    const float xt = p1.x - tail > p0.x ? p1.x - tail : p0.x;
+    /* The body in short slices whose top and bottom wander by a
+     * pixel or so, so the edges are ragged the way a hand-held can
+     * leaves them, never ruled. The wander is a fixed function of
+     * the slice and the row, so it holds still while a row is
+     * focused. */
+    const float sw = 5.0f * u, jit = 1.4f * u;
+    unsigned h = 2166136261u ^ unsigned(seed) * 16777619u;
+    auto next = [&h]() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return float(h & 1023) / 1023.0f; };
+    for (float x = p0.x; x < xt; x += sw) {
+        const float x1 = x + sw < xt ? x + sw : xt;
+        const float t = (next() - 0.5f) * 2.0f * jit, b = (next() - 0.5f) * 2.0f * jit;
+        dl->AddRectFilled(ImVec2(x, p0.y + t), ImVec2(x1 + 0.5f, p1.y + b), solid);
+    }
+    dl->AddRectFilledMultiColor(ImVec2(xt, p0.y), p1, solid, clear, clear, solid);
+    /* Overspray: a soft fringe past the ragged edge, fading off toward
+     * the tail as the body does. */
+    const float os = 4.0f * u;
+    dl->AddRectFilledMultiColor(ImVec2(p0.x, p0.y - jit - os), ImVec2(p1.x, p0.y - jit), clear, clear, clear, mist);
+    dl->AddRectFilledMultiColor(ImVec2(p0.x, p1.y + jit), ImVec2(p1.x, p1.y + jit + os), mist, clear, clear, clear);
+    /* Runs where the paint pooled: three, between a row's label and
+     * its value, a different length each. */
+    const float w = p1.x - p0.x, dw = 3.0f * u;
+    for (int k = 0; k < 3; k++) {
+        const float x = p0.x + w * (0.30f + 0.17f * float(k) + 0.08f * next());
+        const float len = (7.0f + 7.0f * next()) * u;
+        dl->AddRectFilled(ImVec2(x, p1.y - 2.0f), ImVec2(x + dw, p1.y + len), solid, dw * 0.5f);
+        dl->AddCircleFilled(ImVec2(x + dw * 0.5f, p1.y + len), dw * 0.85f, solid, 12);
+    }
+}
+
 void build_menu(int fb_w, int fb_h)
 {
     if (g_reopen) {  // the menu was shut and opened again: re-arm the focus restore
@@ -324,6 +392,7 @@ void build_menu(int fb_w, int fb_h)
     }
     const DkPage &pg = pages[page];
     const DkRow *rows = pg.rows;
+    const bool graffiti = dk_menu_look() == 1;  /* MENU LOOK, once a frame */
 
     const float pw = fb_w * 0.86f, ph = fb_h * 0.86f;
     ImGui::SetNextWindowPos(ImVec2((fb_w - pw) * 0.5f, (fb_h - ph) * 0.5f), ImGuiCond_Always);
@@ -463,6 +532,53 @@ void build_menu(int fb_w, int fb_h)
              * plates never share one widget ID. */
             char tab_id[64];
             snprintf(tab_id, sizeof tab_id, "##%s", pages[i].name);
+            if (graffiti) {
+                /* The tab as a sticker: the plate keeps its place in
+                 * the layout but draws nothing; a die-cut sticker is
+                 * drawn over its rect -- shadow, light edge, face,
+                 * label -- and turned a degree or two, alternating,
+                 * as stickers go on by hand. The open page's sticker
+                 * sits straight and casts a deeper shadow, lifted. */
+                const ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+                plate(tab_id, ImVec2(widths[i], tab_h), none, none);
+                ImGui::PopStyleVar();
+                ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
+                ImVec2 c((rmin.x + rmax.x) * 0.5f, (rmin.y + rmax.y) * 0.5f);
+                const int v0 = wdl->VtxBuffer.Size;
+                const float e = 2.0f * u, sd = (on ? 4.0f : 2.0f) * u;
+                wdl->AddRectFilled(ImVec2(rmin.x - e + sd, rmin.y - e + sd), ImVec2(rmax.x + e + sd, rmax.y + e + sd),
+                                   u32(kSelShadow), 6.0f * u);
+                wdl->AddRectFilled(ImVec2(rmin.x - e, rmin.y - e), ImVec2(rmax.x + e, rmax.y + e),
+                                   u32(on ? kWhite : kKeyText), 6.0f * u);
+                wdl->AddRectFilled(rmin, rmax, u32(on ? kOrange : kTabFace), 4.0f * u);
+                if (skin) {
+                    ImVec2 uv0, uv1;
+                    dk_menu_skin_sprite_uv(DK_SPR_PANEL_IN, uv0, uv1);
+                    wdl->AddImage(dk_menu_skin_atlas_ref(),
+                                  ImVec2(rmin.x + 1.0f, rmin.y + 1.0f), ImVec2(rmax.x - 1.0f, rmax.y - 1.0f), uv0, uv1,
+                                  on ? u32(ImVec4(1.0f, 0.45f, 0.20f, 0.50f)) : u32(ImVec4(1.0f, 1.0f, 1.0f, 0.30f)));
+                }
+                const ImU32 tc = u32(on ? kInk : kTabText);
+                if (gtext[i]) {
+                    float tw = dk_menu_game_text_width(pages[i].name, 14.0f * u);
+                    dk_menu_draw_game_text(wdl, ImVec2(c.x - tw * 0.5f, c.y - 7.0f * u), pages[i].name, 14.0f * u, tc);
+                } else {
+                    ImVec2 ts = ImGui::CalcTextSize(pages[i].name);
+                    wdl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), tc, pages[i].name);
+                }
+                rotate_since(wdl, v0, c, on ? 0.0f : ((i & 1) ? 0.035f : -0.035f));
+                if (on && skin) {
+                    /* The can marks the open page here as in CLASSIC. */
+                    ImVec2 uv0, uv1;
+                    dk_menu_skin_sprite_uv(DK_SPR_CAN, uv0, uv1);
+                    ImVec2 csz = dk_menu_skin_sprite_px(DK_SPR_CAN);
+                    float ch = 40.0f * u, cw = ch * csz.x / csz.y;
+                    wdl->AddImage(dk_menu_skin_atlas_ref(), ImVec2(rmin.x - cw * 0.5f, c.y - ch * 0.5f),
+                                  ImVec2(rmin.x + cw * 0.5f, c.y + ch * 0.5f), uv0, uv1);
+                }
+                continue;
+            }
             plate(gtext[i] ? tab_id : pages[i].name, ImVec2(widths[i], tab_h),
                   on ? kOrange : kTabFace, on ? kInk : kTabText);
             ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
@@ -566,9 +682,14 @@ void build_menu(int fb_w, int fb_h)
             if (i != g_focus_row) return;
             ImVec2 p = ImGui::GetCursorScreenPos();
             float w = ImGui::GetContentRegionAvail().x;
-            dl->AddRectFilled(ImVec2(p.x + 2.0f * u, p.y + 2.0f * u),
-                              ImVec2(p.x + w + 2.0f * u, p.y + h + 2.0f * u), u32(kSelShadow));
-            dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(kSelBand));
+            if (graffiti) {
+                /* Sprayed on, not boxed: paint casts no shadow. */
+                spray_band(dl, p, ImVec2(p.x + w, p.y + h), i, u);
+            } else {
+                dl->AddRectFilled(ImVec2(p.x + 2.0f * u, p.y + 2.0f * u),
+                                  ImVec2(p.x + w + 2.0f * u, p.y + h + 2.0f * u), u32(kSelShadow));
+                dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(kSelBand));
+            }
             dl->AddRectFilled(p, ImVec2(p.x + 3.0f * u, p.y + h), u32(kOrange));
             /* Marker inset inside the band: starts 7u in (clear of
              * the 3u chunk and off the pane edge), tip at 13u --
