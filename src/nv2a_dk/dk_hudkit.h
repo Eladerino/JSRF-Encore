@@ -1,0 +1,74 @@
+/* The Remade HUD's drawing kit: every piece built from flat triangles in
+ * code, so it is sharp at any render size and costs one draw call (all of
+ * it untextured, it batches into a single ImGui draw list command).
+ *
+ * The look follows the original's own language (black strips with bar
+ * marks, keylined digits, square icon tiles, yellow for the player, cyan
+ * for progress) with every shape and glyph drawn here from scratch: no
+ * shape, glyph or texture comes from the game or from another project.
+ * Where the game's own font is wanted later it is loaded at run time from
+ * the player's disc, and this lettering stays as the fallback.
+ *
+ * Plain C with no deko3d or ImGui dependency, so the same code draws the
+ * HUD in game (nv2a_dk_menu_imgui.cpp) and the host mockup
+ * (tools/switch/hud_mockup.c). */
+#ifndef DK_HUDKIT_H
+#define DK_HUDKIT_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Colour is ImGui's packing (R in the low byte, A in the high byte), so a
+ * vertex can go straight into an ImDrawList. */
+typedef struct { float x, y; uint32_t col; } HkVert;
+
+/* Triangles, three vertices each, written into caller-owned memory. A full
+ * HUD stays well under HK_MAX_VERTS; past it, pieces are dropped (counted
+ * in `dropped`), never written out of bounds. */
+#define HK_MAX_VERTS 32768
+typedef struct { HkVert *v; int n, cap, dropped; } HkBuf;
+
+/* What to draw. Each show_ flag means "the game would show its own piece
+ * now"; a piece with its flag off is not drawn at all. */
+typedef struct {
+    int   show_health;
+    float health;           /* 0..1 of this character's maximum */
+    float health_trail;     /* 0..1, health a moment ago: drawn white above `health` */
+    int   show_cans;
+    int   cans, cans_cap;   /* cap 0: not known, one arrow per 10 cans held */
+    int   show_speed;
+    float speed;            /* 0..1 */
+    int   boosting;
+    int   show_score;
+    uint32_t score;
+    int   show_combo;
+    uint32_t combo_points, combo_mult, tricks;
+    int   show_tags;
+    int   tags_done, tags_total;
+    int   show_area;
+    char  area[40];         /* upper case; the kit draws A-Z, 0-9 and a little punctuation */
+    int   show_race;        /* the race block replaces the score */
+    int   race_pos, lap, laps;
+    int   show_timer;
+    float timer_s;
+    int   show_soul;
+    int   soul_no;
+    char  group;            /* thousands separator: ',' '.' or ' ' */
+} HkState;
+
+/* Lay the HUD out for a w x h frame and append it to b. Pieces sit at the
+ * frame's own edges, so a widescreen frame puts them in its corners rather
+ * than in the middle 4:3. Returns the vertices written. */
+int hk_draw(HkBuf *b, const HkState *s, float w, float h);
+
+/* A sheet of the kit's lettering and icons at large size, for judging the
+ * shapes (the host mockup only; nothing in game calls it). */
+int hk_draw_specimen(HkBuf *b, float w, float h);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
