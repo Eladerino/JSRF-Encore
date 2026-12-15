@@ -572,6 +572,9 @@ void sub_0014A12E(void) { /* RtlReAllocateHeap(heap, flags, ptr, size) */
     if (heap_trace_on()) fprintf(stderr, "[HEAPX] realloc(h=%08X f=%X ptr=%08X size=%X) = %08X\n", h, f, p, sz, g_eax);
 }
 
+static int g_memcpy_watch = -1;
+static int memcpy_watch_on(void) { if (g_memcpy_watch < 0) g_memcpy_watch = getenv("JSRF_MEMCPY_WATCH") ? 1 : 0; return g_memcpy_watch; }
+
 /* ---- CRT memcpy (sub_0017CEC0) ------------------------------------------
  * MSVC's memcpy.asm dispatches its tail copies through jump tables indexed
  * from base+4 and, on the overlap path, with a negated index -- neither of
@@ -583,7 +586,7 @@ void sub_0017CEC0(void)
 {
     uint32_t dst = GARG(1), src = GARG(2), n = GARG(3);
     uint8_t *mem = (uint8_t *)g_xbox_mem_offset;
-    if (getenv("JSRF_MEMCPY_WATCH") && n >= 1024 &&
+    if (memcpy_watch_on() && n >= 1024 &&
         ((dst < 0x27E074 && dst + n > 0x1EB760) || dst >= 0x04000000)) {
         fprintf(stderr, "[MEMCPY] dst=%08X src=%08X n=%u from %08X -- guest stack:\n", dst, src, n, GARG(0));
         const uint32_t *sp = (const uint32_t *)(mem + g_esp);
