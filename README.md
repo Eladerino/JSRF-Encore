@@ -122,10 +122,12 @@ from your own copy of the game.
   file beside the .nro (some rows also write `options.txt`) and survive
   restarts unless marked session-only. Display carries the frame
   settings (render scale, the frame rate cap, the counters) and the
-  menu's own look: CLASSIC, or GRAFFITI, which sprays the selected row
-  on like paint, puts the page tabs on as stickers, shows read-outs on
-  a small LCD, marks rows that apply from the next start, and adds a
-  JUMP strip on long pages whose sections ZL and ZR step between
+  menu's own look: CLASSIC, or GRAFFITI, which draws the menu in the
+  Remade HUD's design (its black strips, slanted plates, yellow and
+  cyan), sprays the selected row on like paint, shows read-outs on a
+  black strip like the race timer, marks rows that apply from the next
+  start, and adds a JUMP strip on long pages whose sections ZL and ZR
+  step between
   (`RECOMP_MENU_LOOK=classic|graffiti` in `options.txt`). Graphics
   carries the picture (the widescreen setting, anisotropic
   filtering) and a post-processing section: a CRT filter,
