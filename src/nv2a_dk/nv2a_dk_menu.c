@@ -685,6 +685,24 @@ static int  aniso_get(intptr_t a)
 }
 static void aniso_set(intptr_t a, int i)
 { (void)a; s_aniso_choice = i; setenv("RECOMP_DK_ANISO", k_aniso_values[i], 1); options_set("RECOMP_DK_ANISO", k_aniso_values[i]); }
+/* HUD style: the overlay draws Refined or Remade in place of the game's
+ * health bar, cans and speed meter (port/recomp_manual.c catches them).
+ * Weak, so a build without the port's half links and keeps the game's. */
+__attribute__((weak)) int  xbox_hud_style(void);
+__attribute__((weak)) int  xbox_hud_style(void) { return 0; }
+__attribute__((weak)) void xbox_hud_set_style(int style);
+__attribute__((weak)) void xbox_hud_set_style(int style) { (void)style; }
+static const char *k_hud_choices[] = { "CLASSIC", "REFINED", "REMADE" };
+static int  hudstyle_get(intptr_t a) { (void)a; return xbox_hud_style(); }
+static void hudstyle_set(intptr_t a, int i)
+{
+    char v[4];
+    (void)a;
+    xbox_hud_set_style(i);
+    snprintf(v, sizeof v, "%d", i);
+    setenv("RECOMP_DK_HUD", v, 1);
+    options_set_int("RECOMP_DK_HUD", i);
+}
 static const DkRow k_graphics_rows[] = {
     SECTION("PICTURE"),
     CHECK("WIDESCREEN", "Fill the whole screen with the game's 4:3 picture, stretched to fit. Off shows the picture at its own shape, with black bars at the sides. Applies at once; kept in the settings file and options.txt.", wide_get, wide_set),
@@ -694,6 +712,8 @@ static const DkRow k_graphics_rows[] = {
     CHOICE("VIGNETTE", "The picture's corners and edges fall off into shadow, as a tube's light does; the middle is untouched. Stronger towards MAX. Applies at once; kept in options.txt.", postvig_get, postvig_set, k_post_choices),
     CHOICE("ANTI-ALIASING", "Smooths the jagged edges where shapes meet in the picture: edges are found and filtered along their run, while flat areas and fine detail are left alone. Applies at once; kept in options.txt.", postaa_get, postaa_set, k_post_aa_choices),
     CHOICE("SHARPEN", "Adds edge definition back to the picture, sharpening detail against a softened copy of itself; the dose is stronger towards HIGH. Applies at once; kept in options.txt.", postsharp_get, postsharp_set, k_post_sharp_choices),
+    SECTION("HUD"),
+    CHOICE("HUD STYLE (EXPERIMENTAL)", "CLASSIC is the game's own HUD. REFINED redraws its health bar, spray cans and speed meter in the same places, clean and sharp at any resolution. REMADE is a new layout in the game's strip-and-tile style. Both are drawn by the port, not taken from the game, and the rest of the HUD stays the game's for now. Still being tested on the console. Applies at once; kept in options.txt.", hudstyle_get, hudstyle_set, k_hud_choices),
 };
 
 /* Controller */
@@ -1935,6 +1955,7 @@ static void reset_apply(void)
     postvig_set(0, 0);
     postaa_set(0, 0);
     postsharp_set(0, 0);
+    hudstyle_set(0, 0);      /* the game's own HUD */
     /* Controller */
     rcam_set_mode(1);       /* CAMERA */
     rcam_set_ease(0);

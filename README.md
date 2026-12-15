@@ -47,7 +47,12 @@ so expect bugs in later areas. Open issues and the testing setup are in the
 - **Picture.** Widescreen stretch (on by default), true widescreen or the
   original 4:3, internal resolution from 1x to 4x, anisotropic filtering,
   a frame rate counter, and optional CRT, vignette, anti-aliasing and
-  sharpening filters, all off by default.
+  sharpening filters, all off by default. HUD STYLE (experimental) picks
+  Classic (the game's own, the default), Refined (its health bar, cans and
+  speed meter redrawn clean in the same places) or Remade (a new layout).
+  Both redrawn styles are drawn by the port, not taken from the game, and
+  only replace a piece once your options say where your copy of the game
+  draws it; nothing learned from the game ships with the port.
 - **Camera.** The right-stick camera eases back when you let go, with an
   option to hold its view, an option to keep the follow camera out of walls,
   and the Xbox's graffiti camera cuts on by default.

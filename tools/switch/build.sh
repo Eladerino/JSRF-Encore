@@ -289,6 +289,10 @@ write_default_options() {
         "RECOMP_DK_POST_CRT=0" \
         "RECOMP_DK_POST_VIGNETTE=0" \
         "" \
+        "# HUD style (experimental), the Graphics page's HUD STYLE row:" \
+        "# 0 = CLASSIC, the game's own; 1 = REFINED; 2 = REMADE." \
+        "RECOMP_DK_HUD=0" \
+        "" \
         "# Frame rate cap: 60 as on the Xbox. 0 removes the cap (testing only)." \
         "fps=60" \
         "" \
