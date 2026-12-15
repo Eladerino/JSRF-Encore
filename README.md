@@ -1,4 +1,6 @@
-# JSRF Encore: Jet Set Radio Future for Nintendo Switch
+<p align="center">
+  <img src="docs/branding/jsrf-encore-banner.png" width="800" alt="JSRF Encore: Jet Set Radio Future for Nintendo Switch">
+</p>
 
 <p align="center">
   <a href="https://github.com/Eladerino/jsrf-encore-nx/releases/latest"><b>Download</b></a> ·
@@ -603,8 +605,10 @@ empty tables in their place.
 - [SMAA](https://github.com/iryoku/smaa), the anti-aliasing filter.
 - devkitPro and libnx, the homebrew toolchain and library the Switch build
   is made with.
-- The title lettering in the upstream banner (`docs/images/banner.png`) is
-  [Nise JSRF](https://www.dafont.com/nisejsrf.font), a free font by Yoyo.
+- The JSRF Encore banner is our own drawing, set in Inter (OFL), with its
+  source in `docs/branding/`. The title lettering in the upstream banner
+  (`docs/images/banner.png`) is [Nise JSRF](https://www.dafont.com/nisejsrf.font),
+  a free font by Yoyo.
 - Smilebit and SEGA, who made the game.
 
 Licences and full attributions for third-party code are in [NOTICE](NOTICE).
