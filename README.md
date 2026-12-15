@@ -129,7 +129,8 @@ from your own copy of the game.
   Refined (its health bar, cans and speed meter redrawn clean in the
   same places) or Remade (a new layout). Both redrawn styles are drawn
   by the port, not taken from the game, and only replace a piece once
-  the build knows where the US game draws it.
+  your options say where your copy of the game draws it; nothing
+  learned from the game ships with the port.
   Controller carries the right-stick camera (the camera eases back
   when released by default, and does not hold its view unless you
   turn that on). Music plays a

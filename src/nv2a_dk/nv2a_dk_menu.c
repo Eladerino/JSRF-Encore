@@ -713,7 +713,7 @@ static const DkRow k_graphics_rows[] = {
     CHOICE("ANTI-ALIASING", "Smooths the jagged edges where shapes meet in the picture: edges are found and filtered along their run, while flat areas and fine detail are left alone. Applies at once; kept in options.txt.", postaa_get, postaa_set, k_post_aa_choices),
     CHOICE("SHARPEN", "Adds edge definition back to the picture, sharpening detail against a softened copy of itself; the dose is stronger towards HIGH. Applies at once; kept in options.txt.", postsharp_get, postsharp_set, k_post_sharp_choices),
     SECTION("HUD"),
-    CHOICE("HUD STYLE (EXPERIMENTAL)", "CLASSIC is the game's own HUD. REFINED redraws its health bar, spray cans and speed meter in the same places, clean and sharp at any resolution. REMADE is a new layout in the game's strip-and-tile style. Both are drawn by the port, not taken from the game, and the rest of the HUD stays the game's for now. Still being tested on the console. Applies at once; kept in options.txt.", hudstyle_get, hudstyle_set, k_hud_choices),
+    CHOICE("HUD STYLE (EXPERIMENTAL)", "CLASSIC is the game's own HUD. REFINED redraws its health bar, spray cans and speed meter clean, in the same places. REMADE is a new layout in the game's strip-and-tile style. Both are drawn by the port, not taken from the game, and take over a piece only once options.txt says where your copy of the game draws it. The rest of the HUD stays the game's for now. Still being tested on the console. Applies at once; kept in options.txt.", hudstyle_get, hudstyle_set, k_hud_choices),
 };
 
 /* Controller */

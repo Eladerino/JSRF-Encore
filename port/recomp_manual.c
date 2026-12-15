@@ -6422,25 +6422,38 @@ void sub_0014C410(void)
  * style the method is skipped, so the original never reaches the renderer.
  * Nothing is guessed from what lands on screen.
  *
- * The node fields are those ReJet's notes give for the PAL disc (docs/HUD.md
- * there): health bar quads at +0x48/+0x60 (whole bar), +0xA8/+0xC0 (this
- * character's maximum) and +0x108/+0x120 (health left), x in 640x480 space;
- * cans held +0xB8 and the cap +0xD8; speed +0x1D0 over its maximum +0x1D4.
- * They are expected to match on the US disc (the same game code) but that
- * is not yet checked, and the US addresses of the three draw methods are
- * not known here, so none is compiled in: RECOMP_DK_HUD_VA names them
- * ("health=0x..,cans=0x..,speed=0x.."), and until it does no style replaces
- * anything. RECOMP_DK_HUD_LOG=1 prints the fields once a second, to check
- * them against what the game shows. */
+ * Where the methods are, and where each node keeps its values, is learned
+ * from the game, so none of it is in this source: a player's options name
+ * it, after checking it against their own disc with RECOMP_DK_HUD_LOG=1.
+ *
+ *   RECOMP_DK_HUD_VA     health=<va>,cans=<va>,speed=<va>
+ *   RECOMP_DK_HUD_FIELDS health=<left>:<right>:<max_l>:<max_r>:<cur_l>:<cur_r>,
+ *                        cans=<held>:<cap>,speed=<value>:<max>,
+ *                        boost=<piece>+<off> or boost=@<va>
+ *
+ * Health is three quads' x (the whole bar, this character's maximum, the
+ * health left); cans are two ints; speed is a value over its maximum; each
+ * is a byte offset into the node. Boost names a word that is nonzero while
+ * a boost runs, on one of the three nodes or at a fixed address (read when
+ * the speed meter is drawn): the meter alone does not say, so with no boost
+ * word the boost look never shows.
+ * A piece is replaced only when both its method and its fields are named;
+ * with nothing set, every style leaves the game's HUD as it is. */
 enum { HUD_HEALTH, HUD_CANS, HUD_SPEED, HUD_PIECES };
 static const char *const k_hud_piece[HUD_PIECES] = { "health", "cans", "speed" };
+static const int k_hud_nfields[HUD_PIECES] = { 6, 2, 2 };
 static uint32_t s_hud_va[HUD_PIECES];
-static int s_hud_any = -1;          /* -1 until RECOMP_DK_HUD_VA is read */
+static uint32_t s_hud_off[HUD_PIECES][6];
+static int s_hud_have[HUD_PIECES];  /* its fields were named */
+static int s_boost_piece = -1;      /* the node holding the boost word, or -1 */
+static uint32_t s_boost_off, s_boost_va;
+static int s_hud_any = -1;          /* -1 until the options are read */
 static int s_hud_style = -1;        /* 0 the game's own, 1 Refined, 2 Remade */
 static struct {
     double seen;                    /* jsrf_now() when the game last drew it */
     float f[6];
     int32_t i[2];
+    int boost;
 } s_hud[HUD_PIECES];
 
 int xbox_hud_style(void)
@@ -6454,6 +6467,46 @@ int xbox_hud_style(void)
 }
 void xbox_hud_set_style(int style) { s_hud_style = style >= 0 && style <= 2 ? style : 0; }
 
+/* "name=..." items, comma-separated; returns the value after '=' for the
+ * item named n at the start of e, or NULL. */
+static const char *hud_item(const char *e, const char *n)
+{
+    size_t k = strlen(n);
+    return !strncmp(e, n, k) && e[k] == '=' ? e + k + 1 : NULL;
+}
+
+static void hud_fields(const char *e)
+{
+    int i, j;
+    for (; e && *e; e = strchr(e, ','), e = e ? e + 1 : NULL) {
+        const char *v;
+        for (i = 0; i < HUD_PIECES; i++)
+            if ((v = hud_item(e, k_hud_piece[i]))) {
+                char *end;
+                for (j = 0; j < k_hud_nfields[i]; j++) {
+                    s_hud_off[i][j] = (uint32_t)strtoul(v, &end, 0);
+                    if (end == v) break;
+                    v = *end == ':' ? end + 1 : end;
+                }
+                s_hud_have[i] = j == k_hud_nfields[i];
+                if (!s_hud_have[i])
+                    fprintf(stderr, "[HUD] %s: wants %d fields, ignored\n", k_hud_piece[i], k_hud_nfields[i]);
+            }
+        if ((v = hud_item(e, "boost"))) {
+            if (*v == '@')
+                s_boost_va = (uint32_t)strtoul(v + 1, NULL, 0);
+            else
+                for (i = 0; i < HUD_PIECES; i++) {
+                    size_t k = strlen(k_hud_piece[i]);
+                    if (!strncmp(v, k_hud_piece[i], k) && v[k] == '+') {
+                        s_boost_piece = i;
+                        s_boost_off = (uint32_t)strtoul(v + k + 1, NULL, 0);
+                    }
+                }
+        }
+    }
+}
+
 /* How many of the three pieces this build can catch; 0 means a style row
  * in the menu has nothing to replace yet. */
 int xbox_hud_known(void)
@@ -6462,22 +6515,20 @@ int xbox_hud_known(void)
         const char *e = getenv("RECOMP_DK_HUD_VA");
         int i;
         s_hud_any = 0;
-        while (e && *e) {
+        for (; e && *e; e = strchr(e, ','), e = e ? e + 1 : NULL)
             for (i = 0; i < HUD_PIECES; i++) {
-                size_t n = strlen(k_hud_piece[i]);
-                if (!strncmp(e, k_hud_piece[i], n) && e[n] == '=') {
-                    s_hud_va[i] = (uint32_t)strtoul(e + n + 1, NULL, 0);
-                    break;
-                }
+                const char *v = hud_item(e, k_hud_piece[i]);
+                if (v) s_hud_va[i] = (uint32_t)strtoul(v, NULL, 0);
             }
-            e = strchr(e, ',');
-            if (e) e++;
-        }
-        for (i = 0; i < HUD_PIECES; i++)
+        hud_fields(getenv("RECOMP_DK_HUD_FIELDS"));
+        for (i = 0; i < HUD_PIECES; i++) {
+            if (!s_hud_have[i]) s_hud_va[i] = 0;    /* a method alone is not enough */
             if (s_hud_va[i]) {
                 s_hud_any++;
                 fprintf(stderr, "[HUD] %s drawn by %08X\n", k_hud_piece[i], s_hud_va[i]);
             }
+        }
+        if (s_boost_piece >= 0 && !s_hud_va[s_boost_piece]) s_boost_piece = -1;
     }
     return s_hud_any;
 }
@@ -6489,31 +6540,27 @@ static void hud_log(int piece)
     if (now - last[piece] < 1.0)
         return;
     last[piece] = now;
-    fprintf(stderr, "[HUD] %s: f %.1f %.1f %.1f %.1f %.1f %.1f  i %d %d\n", k_hud_piece[piece],
+    fprintf(stderr, "[HUD] %s: f %.1f %.1f %.1f %.1f %.1f %.1f  i %d %d  boost %d\n", k_hud_piece[piece],
             s_hud[piece].f[0], s_hud[piece].f[1], s_hud[piece].f[2], s_hud[piece].f[3],
-            s_hud[piece].f[4], s_hud[piece].f[5], s_hud[piece].i[0], s_hud[piece].i[1]);
+            s_hud[piece].f[4], s_hud[piece].f[5], s_hud[piece].i[0], s_hud[piece].i[1],
+            s_hud[piece].boost);
 }
 
 static void hud_caught(int piece)
 {
     static int logging = -1;
     uint32_t node = g_ecx;
+    int j;
     if (logging < 0) { const char *e = getenv("RECOMP_DK_HUD_LOG"); logging = e && *e == '1'; }
-    switch (piece) {
-    case HUD_HEALTH:
-        s_hud[piece].f[0] = MEMF(node + 0x48);  s_hud[piece].f[1] = MEMF(node + 0x60);
-        s_hud[piece].f[2] = MEMF(node + 0xA8);  s_hud[piece].f[3] = MEMF(node + 0xC0);
-        s_hud[piece].f[4] = MEMF(node + 0x108); s_hud[piece].f[5] = MEMF(node + 0x120);
-        break;
-    case HUD_CANS:
-        s_hud[piece].i[0] = (int32_t)MEM32(node + 0xB8);
-        s_hud[piece].i[1] = (int32_t)MEM32(node + 0xD8);
-        break;
-    case HUD_SPEED:
-        s_hud[piece].f[0] = MEMF(node + 0x1D0);
-        s_hud[piece].f[1] = MEMF(node + 0x1D4);
-        break;
-    }
+    if (piece == HUD_CANS)
+        for (j = 0; j < 2; j++) s_hud[piece].i[j] = (int32_t)MEM32(node + s_hud_off[piece][j]);
+    else
+        for (j = 0; j < k_hud_nfields[piece]; j++) s_hud[piece].f[j] = MEMF(node + s_hud_off[piece][j]);
+    /* Read here, on the game's thread, as the other fields are. */
+    if (piece == s_boost_piece)
+        s_hud[piece].boost = MEM32(node + s_boost_off) != 0;
+    else if (s_boost_va && piece == HUD_SPEED)
+        s_hud[piece].boost = MEM32(s_boost_va) != 0;
     s_hud[piece].seen = jsrf_now();
     if (logging)
         hud_log(piece);
@@ -6544,10 +6591,12 @@ static recomp_func_t hud_producer_hook(uint32_t va)
 }
 
 /* The overlay's view (nv2a_dk_menu_imgui.cpp), read once per presented
- * frame. A piece counts as shown while its method ran in the last 0.1 s:
- * the game's frame and the presented one are not in step, and a piece the
- * game stops drawing (a cutscene, the map) drops out within a few frames. */
-void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed)
+ * frame. A piece counts as shown only while its method ran in the last
+ * 0.1 s (a freshness gate on the game's own calls, not on its flags): the
+ * game's frame and the presented one are not in step, and a piece the game
+ * stops drawing (pause, a cutscene, the map) drops out within a few frames
+ * rather than standing frozen over it. */
+void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed, int *boosting)
 {
     double now = jsrf_now();
     int i;
@@ -6562,7 +6611,13 @@ void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed)
     }
     *cans = s_hud[HUD_CANS].i[0] < 0 ? 0 : s_hud[HUD_CANS].i[0];
     *cap = s_hud[HUD_CANS].i[1] < 0 ? 0 : s_hud[HUD_CANS].i[1];
+    /* The gauge runs past its stated maximum while a boost runs, so the
+     * ratio is held to 0..1 rather than overfilling the meter. */
     *speed = s_hud[HUD_SPEED].f[1] > 0 ? s_hud[HUD_SPEED].f[0] / s_hud[HUD_SPEED].f[1] : 0;
-    if (*speed < 0) *speed = 0;
+    if (!(*speed > 0)) *speed = 0;  /* also a NaN */
     if (*speed > 1) *speed = 1;
+    if (s_boost_piece >= 0)
+        *boosting = show[s_boost_piece] && s_hud[s_boost_piece].boost;
+    else
+        *boosting = s_boost_va && show[HUD_SPEED] && s_hud[HUD_SPEED].boost;
 }
