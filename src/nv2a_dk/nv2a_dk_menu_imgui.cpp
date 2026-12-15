@@ -300,41 +300,36 @@ void plate(const char *label, ImVec2 size, ImVec4 bg, ImVec4 fg)
 }
 
 /* ── The GRAFFITI look (MENU LOOK on the Display page) ──
- * The approved proposal: the same palette and the same skin, with
- * the page put on the way the game puts things on a wall. The title
- * and the heads are lettered (bold, leaning), the rules become
- * sprayed strokes that drip, the tabs and the HELP mark are slapped
- * on as stickers with a corner lifting, the focused row is a sprayed
- * band, read-outs sit on a small LCD, and long pages get a JUMP
- * strip that ZL and ZR step through. CLASSIC never reaches any of
- * this. */
+ * The approved proposal's layout, drawn in the Remade HUD's own
+ * design so the menu and the HUD read as one piece: the title and
+ * the heads are lettered (bold, leaning, keylined in ink with a
+ * shadow under), the rule under the title is a sprayed stroke that
+ * drips, the tabs and the HELP mark are the HUD's slanted plates
+ * with a corner cut, section heads sit on the HUD's black label
+ * strip with its three bar marks, the focused row is a sprayed band
+ * in the HUD's yellow, read-outs sit on a black strip in cyan like
+ * the race timer, and long pages get a JUMP strip that ZL and ZR
+ * step through. CLASSIC never reaches any of this. */
 
-/* GRAFFITI's own tints, each a step off the palette above. */
-constexpr ImVec4 kOffBright{0.820f, 0.851f, 0.875f, 1.0f};    // #D1D9DF: OFF, lifted off the teal
-constexpr ImVec4 kBoxEdge{0.700f, 0.745f, 0.780f, 1.0f};      // #B3BEC7: an unchecked box that reads
-constexpr ImVec4 kStickerFace{0.106f, 0.247f, 0.286f, 1.0f};  // #1B3F49: a closed tab's sticker
-constexpr ImVec4 kStickerEdge{0.420f, 0.600f, 0.640f, 1.0f};  // #6B99A3: its die-cut edge
-constexpr ImVec4 kBacking{0.860f, 0.880f, 0.890f, 1.0f};      // the backing paper under a lifted corner
-constexpr ImVec4 kLcdFace{0.024f, 0.071f, 0.063f, 0.92f};     // #061210
-constexpr ImVec4 kLcdEdge{0.353f, 0.651f, 0.400f, 1.0f};      // #5AA666
-constexpr ImVec4 kLcdInk{0.722f, 0.937f, 0.722f, 1.0f};       // #B8EFB8
+/* The Remade HUD's palette, dk_hudkit.c's C_* values (PR #19), so a
+ * colour means the same thing on the HUD and in the menu: yellow is
+ * yours and live (the open tab, the focused row, a value, a
+ * next-start note), cyan is movement and place (the JUMP strip, ON,
+ * the read-out, the stripe), black carries the rest, and every shape
+ * is keylined in ink with a shadow under it. */
+constexpr ImVec4 kHkInk{12 / 255.0f, 12 / 255.0f, 18 / 255.0f, 1.0f};
+constexpr ImVec4 kHkShadow{0.0f, 0.0f, 0.0f, 110 / 255.0f};
+constexpr ImVec4 kHkStrip{10 / 255.0f, 10 / 255.0f, 14 / 255.0f, 228 / 255.0f};
+constexpr ImVec4 kHkEmpty{58 / 255.0f, 60 / 255.0f, 70 / 255.0f, 235 / 255.0f};
+constexpr ImVec4 kHkWhite{248 / 255.0f, 248 / 255.0f, 242 / 255.0f, 1.0f};
+constexpr ImVec4 kHkYelT{255 / 255.0f, 230 / 255.0f, 70 / 255.0f, 1.0f};
+constexpr ImVec4 kHkYelB{246 / 255.0f, 172 / 255.0f, 0.0f, 1.0f};
+constexpr ImVec4 kHkCyanT{124 / 255.0f, 238 / 255.0f, 255 / 255.0f, 1.0f};
+constexpr ImVec4 kHkCyanB{16 / 255.0f, 172 / 255.0f, 226 / 255.0f, 1.0f};
 
 ImVec4 mix(ImVec4 a, ImVec4 b, float t)
 {
     return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
-}
-
-/* Turn the vertices dl gained since vtx0 about c by rad: ImGui has
- * no rotated primitives, so a sticker is drawn square and then put
- * on a little crooked. */
-void rotate_since(ImDrawList *dl, int vtx0, ImVec2 c, float rad)
-{
-    const float cs = cosf(rad), sn = sinf(rad);
-    for (int k = vtx0; k < dl->VtxBuffer.Size; k++) {
-        ImVec2 &q = dl->VtxBuffer[k].pos;
-        const float x = q.x - c.x, y = q.y - c.y;
-        q = ImVec2(c.x + x * cs - y * sn, c.y + x * sn + y * cs);
-    }
 }
 
 /* Lean the vertices dl gained since vtx0 forward about the baseline
@@ -381,6 +376,108 @@ float letter(ImDrawList *dl, ImVec2 pos, const char *s, float size, ImU32 col, f
     }
     shear_since(dl, v0, foot, 0.21f);
     return letter_w(s, size, u);
+}
+
+/* The HUD's shapes, as dk_hudkit.c builds them. hk_para: a w x h
+ * shape whose top sits lean right of its bottom, the slant every HUD
+ * piece shares. hk_cut: the same with the top right and bottom left
+ * corners cut by c, the HUD's tile and digit cut. Corners run
+ * clockwise from the top left. */
+int hk_para(ImVec2 *o, float x, float y, float w, float h, float lean)
+{
+    o[0] = ImVec2(x + lean, y); o[1] = ImVec2(x + w + lean, y);
+    o[2] = ImVec2(x + w, y + h); o[3] = ImVec2(x, y + h);
+    return 4;
+}
+int hk_cut(ImVec2 *o, float x, float y, float w, float h, float lean, float c)
+{
+    const float s = lean / h;  /* the right and left sides' run per unit of height */
+    o[0] = ImVec2(x + lean, y);
+    o[1] = ImVec2(x + w + lean - c, y);
+    o[2] = ImVec2(x + w + lean - s * c, y + c);
+    o[3] = ImVec2(x + w, y + h);
+    o[4] = ImVec2(x + c, y + h);
+    o[5] = ImVec2(x + s * c, y + h - c);
+    return 6;
+}
+
+/* A convex shape grown by k on every side, each side moved out along
+ * its own normal (a mitred offset), so a keyline is k thick all
+ * round however the sides slant: dk_hudkit.c's para_grow, for any
+ * corner count. */
+void hk_grow(const ImVec2 *p, int n, float k, ImVec2 *o)
+{
+    for (int i = 0; i < n; i++) {
+        const ImVec2 a = p[(i + n - 1) % n], b = p[i], c = p[(i + 1) % n];
+        const float l0 = sqrtf((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+        const float l1 = sqrtf((c.x - b.x) * (c.x - b.x) + (c.y - b.y) * (c.y - b.y));
+        const ImVec2 n0((b.y - a.y) / l0, -(b.x - a.x) / l0), n1((c.y - b.y) / l1, -(c.x - b.x) / l1);
+        const float d = 1.0f + n0.x * n1.x + n0.y * n1.y;
+        o[i] = ImVec2(b.x + (n0.x + n1.x) / d * k, b.y + (n0.y + n1.y) / d * k);
+    }
+}
+
+/* A HUD plate: the shadow down and right, the ink keyline, then the
+ * paint, lit at the top (ct) and shaded at the bottom (cb), the
+ * HUD's whole cel shade. The face is laid in cb with ImGui's
+ * antialiased fill first, so the slanted edges stay smooth, and the
+ * shade goes over it as one vertex-coloured fan. */
+void hk_shape(ImDrawList *dl, const ImVec2 *p, int n, float k, ImVec4 ct, ImVec4 cb, bool shadow = true)
+{
+    ImVec2 g[8], sh[8];
+    hk_grow(p, n, k, g);
+    if (shadow) {
+        for (int i = 0; i < n; i++) sh[i] = ImVec2(g[i].x + k * 1.4f, g[i].y + k * 1.4f);
+        dl->AddConvexPolyFilled(sh, n, u32(kHkShadow));
+    }
+    if (k > 0.0f) dl->AddConvexPolyFilled(g, n, u32(kHkInk));
+    dl->AddConvexPolyFilled(p, n, u32(cb));
+    if (ct.x == cb.x && ct.y == cb.y && ct.z == cb.z && ct.w == cb.w) return;
+    float y0 = p[0].y, y1 = p[0].y;
+    for (int i = 1; i < n; i++) { y0 = p[i].y < y0 ? p[i].y : y0; y1 = p[i].y > y1 ? p[i].y : y1; }
+    const ImVec2 uv = dl->_Data->TexUvWhitePixel;
+    dl->PrimReserve((n - 2) * 3, n);
+    const ImDrawIdx i0 = ImDrawIdx(dl->_VtxCurrentIdx);
+    for (int i = 1; i + 1 < n; i++) {
+        dl->PrimWriteIdx(i0);
+        dl->PrimWriteIdx(ImDrawIdx(i0 + i));
+        dl->PrimWriteIdx(ImDrawIdx(i0 + i + 1));
+    }
+    for (int i = 0; i < n; i++)
+        dl->PrimWriteVtx(p[i], uv, u32(mix(ct, cb, y1 > y0 ? (p[i].y - y0) / (y1 - y0) : 0.0f)));
+}
+
+/* The black strip every HUD label sits on (the area name's), with
+ * three white bar marks at its head: the game's own way of framing a
+ * line of text, drawn as a shape. Returns where the text starts. */
+float hk_strip(ImDrawList *dl, float x, float y, float w, float h, float u)
+{
+    ImVec2 p[4], s[4];
+    const float lean = h * 0.30f, m = h / 18.0f;  /* the bar marks scale with the strip */
+    hk_para(p, x, y, w, h, lean);
+    for (int i = 0; i < 4; i++) s[i] = ImVec2(p[i].x + 1.6f * u, p[i].y + 1.6f * u);
+    dl->AddConvexPolyFilled(s, 4, u32(kHkShadow));
+    dl->AddConvexPolyFilled(p, 4, u32(kHkStrip));
+    for (int i = 0; i < 3; i++) {
+        ImVec2 q[4];
+        hk_para(q, x + (5.0f + i * 3.6f) * m * u, y + h * 0.22f, 1.7f * m * u, h * 0.56f, h * 0.56f * 0.30f);
+        dl->AddConvexPolyFilled(q, 4, u32(kHkWhite));
+    }
+    return x + (5.0f + 3 * 3.6f + 3.0f) * m * u;
+}
+
+/* Lettering with the HUD's finish: a drop shadow, an ink keyline all
+ * round (the letter drawn in ink at eight offsets), then the colour.
+ * Returns the advance. */
+float hk_letter(ImDrawList *dl, ImVec2 pos, const char *s, float size, ImU32 col, float u)
+{
+    const float k = size * 0.055f > 1.2f * u ? size * 0.055f : 1.2f * u;
+    letter(dl, ImVec2(pos.x + k * 1.3f, pos.y + k * 1.5f), s, size, u32(kHkShadow), u);
+    for (int d = 0; d < 8; d++) {
+        const float a = 0.7853982f * float(d);
+        letter(dl, ImVec2(pos.x + k * cosf(a), pos.y + k * sinf(a)), s, size, u32(kHkInk), u);
+    }
+    return letter(dl, pos, s, size, col, u);
 }
 
 /* A small seeded random source: a stroke's ragged edge and its runs
@@ -432,9 +529,11 @@ void spray_stroke(ImDrawList *dl, ImVec2 p0, ImVec2 p1, ImVec4 ca, const ImVec4 
 }
 
 /* Runs where the paint pooled: n of them off a stroke's bottom edge
- * y between x0 and x1, each its own length, each ending in a bead. */
+ * y between x0 and x1, each its own length, each ending in a bead.
+ * g grows every run and bead, so the same call with the same seed
+ * draws the ink keyline under the paint (dk_hudkit.c's drip). */
 void spray_drips(ImDrawList *dl, float x0, float x1, float y, ImVec4 ca, const ImVec4 *cm, ImVec4 cb,
-                 unsigned seed, int n, float len0, float len1, float dw)
+                 unsigned seed, int n, float len0, float len1, float dw, float g = 0.0f)
 {
     Speckle rnd(seed * 7u + 3u);
     const float w = x1 - x0;
@@ -442,38 +541,30 @@ void spray_drips(ImDrawList *dl, float x0, float x1, float y, ImVec4 ca, const I
         const float t = (float(k) + 0.25f + 0.5f * rnd.next()) / float(n);
         const float x = x0 + w * t, len = len0 + (len1 - len0) * rnd.next();
         const ImU32 c = u32(stroke_col(ca, cm, cb, t));
-        dl->AddRectFilled(ImVec2(x, y - 2.0f), ImVec2(x + dw, y + len), c, dw * 0.5f);
-        dl->AddCircleFilled(ImVec2(x + dw * 0.5f, y + len), dw * 0.9f, c, 12);
+        dl->AddRectFilled(ImVec2(x - g, y - 2.0f), ImVec2(x + dw + g, y + len), c, dw * 0.5f + g);
+        dl->AddCircleFilled(ImVec2(x + dw * 0.5f, y + len), dw * 0.9f + g, c, 12);
     }
 }
 
-/* The focused row's band, sprayed on in the proposal's pink running
- * to orange, with paint run down from it. seed (the row index)
+/* The focused row's band, sprayed on in the HUD's yellow (yours,
+ * live) with paint run down from it, keylined in ink as every HUD
+ * shape is: the same seed draws the keyline a little larger first,
+ * so the ragged edge and the runs line up. seed (the row index)
  * shapes the edge, so each row's paint is its own. */
 void spray_band(ImDrawList *dl, ImVec2 p0, ImVec2 p1, int seed, float u)
 {
-    spray_stroke(dl, p0, p1, kMagenta, nullptr, kOrange, unsigned(seed), u, 1.4f * u, 3.0f * u, 0.0f);
-    spray_drips(dl, p0.x + (p1.x - p0.x) * 0.25f, p1.x, p1.y, kMagenta, nullptr, kOrange, unsigned(seed), 5,
-                5.0f * u, 15.0f * u, 2.6f * u);
-}
-
-/* A die-cut sticker over a..b with its top-right corner lifted by
- * lift: a shadow sd down and right, the cut edge, the face with the
- * corner gone, and the backing paper showing in the fold. */
-void sticker(ImDrawList *dl, ImVec2 a, ImVec2 b, ImU32 face, ImU32 edge, float e, float lift, float sd)
-{
-    auto poly = [&](float g, float dx, float dy, ImU32 c) {
-        ImVec2 pts[5] = {ImVec2(a.x - g + dx, a.y - g + dy), ImVec2(b.x - lift + dx, a.y - g + dy),
-                         ImVec2(b.x + g + dx, a.y + lift + dy), ImVec2(b.x + g + dx, b.y + g + dy),
-                         ImVec2(a.x - g + dx, b.y + g + dy)};
-        dl->AddConvexPolyFilled(pts, 5, c);
-    };
-    poly(e, sd, sd, u32(ImVec4(kSelShadow.x, kSelShadow.y, kSelShadow.z, 0.85f)));
-    poly(e, 0.0f, 0.0f, edge);
-    poly(0.0f, 0.0f, 0.0f, face);
-    dl->AddTriangleFilled(ImVec2(b.x - lift, a.y - e), ImVec2(b.x + e, a.y + lift),
-                          ImVec2(b.x - lift, a.y + lift), u32(kBacking));
-    dl->AddLine(ImVec2(b.x - lift, a.y - e), ImVec2(b.x + e, a.y + lift), edge, 1.0f);
+    const float k = 1.6f * u, x0 = p0.x + (p1.x - p0.x) * 0.25f;
+    /* Same x run as the paint, so each slice's jitter matches the
+     * paint's slice for slice; the two ends get their keyline as a
+     * cap. */
+    spray_stroke(dl, ImVec2(p0.x, p0.y - k), ImVec2(p1.x, p1.y + k), kHkInk, nullptr, kHkInk,
+                 unsigned(seed), u, 1.4f * u, 0.0f, 0.0f);
+    dl->AddRectFilled(ImVec2(p0.x - k, p0.y - k), ImVec2(p0.x + 0.5f, p1.y + k), u32(kHkInk));
+    dl->AddRectFilled(ImVec2(p1.x - 0.5f, p0.y - k), ImVec2(p1.x + k, p1.y + k), u32(kHkInk));
+    spray_drips(dl, x0, p1.x, p1.y, kHkInk, nullptr, kHkInk, unsigned(seed), 5, 5.0f * u + k, 15.0f * u + k,
+                2.6f * u, k);
+    spray_stroke(dl, p0, p1, kHkYelT, nullptr, kHkYelB, unsigned(seed), u, 1.4f * u, 0.0f, 0.0f);
+    spray_drips(dl, x0, p1.x, p1.y, kHkYelT, nullptr, kHkYelB, unsigned(seed), 5, 5.0f * u, 15.0f * u, 2.6f * u);
 }
 
 /* JUMP strip names: a section's label without its "(RESTART)"-style
@@ -611,16 +702,18 @@ void build_menu(int fb_w, int fb_h)
         if (graffiti) {
             /* Lettered, not typeset: the title bold and leaning, a
              * size up, starting right of the badge where the skin
-             * puts one. */
+             * puts one, with the HUD score's finish (keyline and
+             * shadow). JSRF in the HUD's white, the rest in its
+             * yellow. */
             ImVec2 hp = ImGui::GetCursorScreenPos();
             const float ts = 40.0f * u;
             title_x = hp.x + (dk_menu_skin_ok() ? 104.0f * u : 0.0f);
-            float w1 = letter(wdl, ImVec2(title_x, hp.y), "JSRF ", ts, u32(kTitle), u);
-            letter(wdl, ImVec2(title_x + w1 + 4.0f * u, hp.y), "UNLEASHED NX", ts, u32(kOrange), u);
+            float w1 = hk_letter(wdl, ImVec2(title_x, hp.y), "JSRF ", ts, u32(kHkWhite), u);
+            hk_letter(wdl, ImVec2(title_x + w1 + 4.0f * u, hp.y), "UNLEASHED NX", ts, u32(kHkYelT), u);
             const float sw = letter_w("SETTINGS", 15.0f * u, u);
-            letter(wdl, ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
-                                   - sw - 6.0f * u, hp.y + 12.0f * u),
-                   "SETTINGS", 15.0f * u, u32(dk_menu_skin_ok() ? kMutedBright : kKeyText), u);
+            hk_letter(wdl, ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
+                                      - sw - 6.0f * u, hp.y + 12.0f * u),
+                      "SETTINGS", 15.0f * u, u32(kHkWhite), u);
             ImGui::SetCursorPosY(y0 + ts + 2.0f * u);
         } else if (dk_menu_skin_ok()) {
             /* The title in the game's own font, with room at the
@@ -660,23 +753,31 @@ void build_menu(int fb_w, int fb_h)
     }
     /* ── The spray stripe: three bands, stepped ends ── */
     if (graffiti) {
-        /* One stroke, sprayed: the palette's pink running through
-         * to the cyan, under the title only, with paint run down
-         * off it. With the skin live the game's TV-static patch is
-         * laid over it faintly, so the paint has the same grain as
-         * CLASSIC's bands. */
+        /* One stroke, sprayed, under the title only, with paint run
+         * down off it: the HUD's cyan, deep at the left and lit at
+         * the right, keylined in ink as the HUD's tag drip is (the
+         * same seed draws the keyline first, so the edges match).
+         * With the skin live the game's TV-static patch is laid over
+         * it faintly, so the paint has the same grain as CLASSIC's
+         * bands. */
         ImVec2 p = ImGui::GetCursorScreenPos();
         const float x1 = p.x + ImGui::GetContentRegionAvail().x, h = 7.0f * u, y = p.y + 3.0f * u;
-        const ImVec4 mid = mix(kMagenta, kCyan, 0.5f);
-        spray_stroke(wdl, ImVec2(title_x, y), ImVec2(x1, y + h), kMagenta, &mid, kCyan, 7u, u,
-                     1.6f * u, 3.0f * u, 0.0f);
+        const float k = 1.5f * u;
+        spray_stroke(wdl, ImVec2(title_x, y - k), ImVec2(x1, y + h + k), kHkInk, nullptr, kHkInk, 7u, u,
+                     1.6f * u, 0.0f, 0.0f);
+        wdl->AddRectFilled(ImVec2(title_x - k, y - k), ImVec2(title_x + 0.5f, y + h + k), u32(kHkInk));
+        wdl->AddRectFilled(ImVec2(x1 - 0.5f, y - k), ImVec2(x1 + k, y + h + k), u32(kHkInk));
+        spray_drips(wdl, title_x, x1, y + h, kHkInk, nullptr, kHkInk, 7u, 5, 6.0f * u + k, 16.0f * u + k,
+                    2.4f * u, k);
+        spray_stroke(wdl, ImVec2(title_x, y), ImVec2(x1, y + h), kHkCyanB, nullptr, kHkCyanT, 7u, u,
+                     1.6f * u, 0.0f, 0.0f);
         if (dk_menu_skin_ok()) {
             ImVec2 uv0, uv1;
             dk_menu_skin_sprite_uv(DK_SPR_STATIC, uv0, uv1);
             wdl->AddImage(dk_menu_skin_atlas_ref(), ImVec2(title_x, y), ImVec2(x1, y + h), uv0, uv1,
                           u32(ImVec4(1.0f, 1.0f, 1.0f, 0.22f)));
         }
-        spray_drips(wdl, title_x, x1, y + h, kMagenta, &mid, kCyan, 7u, 5, 6.0f * u, 16.0f * u, 2.4f * u);
+        spray_drips(wdl, title_x, x1, y + h, kHkCyanB, nullptr, kHkCyanT, 7u, 5, 6.0f * u, 16.0f * u, 2.4f * u);
         ImGui::Dummy(ImVec2(x1 - p.x, h + 14.0f * u));
     } else {
         ImVec2 p = ImGui::GetCursorScreenPos();
@@ -767,12 +868,14 @@ void build_menu(int fb_w, int fb_h)
             char tab_id[64];
             snprintf(tab_id, sizeof tab_id, "##%s", pages[i].name);
             if (graffiti) {
-                /* The tab as a slap sticker: the plate keeps its
-                 * place in the layout but draws nothing; a die-cut
-                 * sticker goes over its rect, a few degrees off true,
-                 * alternating, as stickers go on by hand. The open
-                 * page is the big orange one, lettered a size up,
-                 * with its corner lifting further. */
+                /* The tab as a HUD plate: the plate keeps its place
+                 * in the layout but draws nothing; the HUD's slanted
+                 * shape with its corners cut goes over its rect,
+                 * keylined, with a shadow. Closed pages are black,
+                 * lettered white; the open page is the big yellow
+                 * one, lettered in ink a size up, standing taller
+                 * and with a deeper cut, the HUD's BOOST READY
+                 * plate. */
                 const ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
                 plate(tab_id, ImVec2(widths[i], tab_h), none, none);
@@ -780,16 +883,14 @@ void build_menu(int fb_w, int fb_h)
                 ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                 if (on) { a.y -= 3.0f * u; b.y += 3.0f * u; }
                 else    { a.y += 4.0f * u; b.y -= 4.0f * u; }
-                const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
-                const float lift = (on ? 9.0f : 6.0f) * u, ts = (on ? 18.0f : 14.0f) * u;
-                const int v0 = wdl->VtxBuffer.Size;
-                sticker(wdl, a, b, u32(on ? kOrange : kStickerFace), u32(on ? kInk : kStickerEdge),
-                        (on ? 1.5f : 1.2f) * u, lift, (on ? 4.0f : 2.5f) * u);
+                const float th = b.y - a.y, lean = th * 0.30f, ts = (on ? 18.0f : 14.0f) * u;
+                ImVec2 sp[6];
+                const int n = hk_cut(sp, a.x, a.y, b.x - a.x - lean, th, lean, (on ? 8.0f : 5.0f) * u);
+                hk_shape(wdl, sp, n, (on ? 2.0f : 1.5f) * u, on ? kHkYelT : kHkStrip, on ? kHkYelB : kHkStrip);
                 const float tw = letter_w(pages[i].name, ts, u);
-                letter(wdl, ImVec2(c.x - tw * 0.5f - lift * 0.3f, c.y - ts * 0.5f), pages[i].name, ts,
-                       u32(on ? kInk : kText), u);
-                rotate_since(wdl, v0, c, on ? -0.045f : ((i & 1) ? 0.03f : -0.03f));
-                /* No can here: the big orange sticker already marks
+                letter(wdl, ImVec2((a.x + b.x) * 0.5f - tw * 0.5f, (a.y + b.y) * 0.5f - ts * 0.5f), pages[i].name,
+                       ts, u32(on ? kHkInk : kHkWhite), u);
+                /* No can here: the big yellow plate already marks
                  * the open page, and the proposal keeps the can for
                  * the selected row alone. */
                 continue;
@@ -858,9 +959,10 @@ void build_menu(int fb_w, int fb_h)
                       ImVec2(wp.x + 102.0f * u, wp.y + 81.0f * u), uv0, uv1);
     }
     /* ── GRAFFITI: the JUMP strip, display only (ZL/ZR do the
-     * stepping, above). A pill per section, the one holding the
-     * focus sprayed pink. A page whose pills would not fit on one
-     * line shows the run around the focus. ── */
+     * stepping, above). A small HUD plate per section, black, the
+     * one holding the focus in the HUD's cyan (where you are, as the
+     * HUD's lap pips). A page whose plates would not fit on one line
+     * shows the run around the focus. ── */
     if (jump_strip) {
         ImGui::Dummy(ImVec2(0.0f, 2.0f * u));
         ImVec2 p = ImGui::GetCursorScreenPos();
@@ -881,14 +983,15 @@ void build_menu(int fb_w, int fb_h)
         }
         for (int k = k0; k < k1; k++) {
             const ImVec2 a(x, cy - h * 0.5f + 1.0f * u), b(x + pw[k], cy + h * 0.5f - 1.0f * u);
-            const int v0 = wdl->VtxBuffer.Size;
-            if (k == cs) spray_stroke(wdl, a, b, kMagenta, nullptr, kMagenta, unsigned(k) + 11u, u, 1.0f * u, 1.5f * u, 0.0f);
-            else wdl->AddRect(a, b, u32(kStickerEdge), h * 0.5f, 0, 1.3f * u);
-            shear_since(wdl, v0, cy + h * 0.5f, 0.12f);  /* the pill leans with its lettering */
-            letter(wdl, ImVec2(a.x + 9.0f * u, cy - fs * 0.5f), sec_name[k], fs, u32(kText), u);
+            const float jh = b.y - a.y, lean = jh * 0.30f;
+            ImVec2 jp[4];
+            hk_para(jp, a.x, a.y, b.x - a.x - lean, jh, lean);
+            hk_shape(wdl, jp, 4, 1.2f * u, k == cs ? kHkCyanT : kHkStrip, k == cs ? kHkCyanB : kHkStrip);
+            letter(wdl, ImVec2(a.x + 9.0f * u, cy - fs * 0.5f), sec_name[k], fs,
+                   u32(k == cs ? kHkInk : kHkWhite), u);
             x += pw[k] + gap;
         }
-        letter(wdl, ImVec2(x + 6.0f * u, cy - fs * 0.5f), "ZL  ZR", fs, u32(kText), u);
+        hk_letter(wdl, ImVec2(x + 6.0f * u, cy - fs * 0.5f), "ZL  ZR", fs, u32(kHkWhite), u);
         ImGui::Dummy(ImVec2(avail, h + 4.0f * u));
     }
 
@@ -909,8 +1012,9 @@ void build_menu(int fb_w, int fb_h)
      * ready query), never once per row. */
     int snap_map_avail = -1, snap_tp_ready = -1;
     int focused_now = -1;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, kRowsFace);
-    ImGui::PushStyleColor(ImGuiCol_Border, kRowsEdge);
+    /* GRAFFITI's panes are the HUD's black, edged in its ink. */
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, graffiti ? kHkStrip : kRowsFace);
+    ImGui::PushStyleColor(ImGuiCol_Border, graffiti ? kHkInk : kRowsEdge);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * u, 12.0f * u));
     ImGui::BeginChild("##rows", ImVec2(rows_w, body_h), ImGuiChildFlags_Borders);
     ImGui::PushFont(nullptr, 17.0f * u);
@@ -1017,18 +1121,17 @@ void build_menu(int fb_w, int fb_h)
                 g_jump_row = -1;
             }
             if (r->kind == DK_R_SECTION && graffiti) {
-                /* The head lettered in pink with a sprayed stroke
-                 * under it, in place of the ruled line. */
+                /* The head on the HUD's black label strip, three
+                 * bar marks at its head and the name lettered white,
+                 * as the HUD frames the area's name. */
                 ImGui::Dummy(ImVec2(0.0f, 8.0f * u));
-                const float hs = 19.0f * u;
-                const float w = letter(dl, ImGui::GetCursorScreenPos(), r->label, hs, u32(kMagenta), u);
-                ImGui::Dummy(ImVec2(0.0f, hs + 1.0f * u));
-                ImVec2 p = ImGui::GetCursorScreenPos();
-                ImVec4 fade = kMagenta;
-                fade.w = 0.35f;
-                spray_stroke(dl, ImVec2(p.x, p.y), ImVec2(p.x + w + 30.0f * u, p.y + 3.0f * u), kMagenta, nullptr,
-                             fade, unsigned(i) + 101u, u, 0.8f * u, 2.0f * u, 16.0f * u);
-                ImGui::Dummy(ImVec2(0.0f, 9.0f * u));
+                const float hs = 15.0f * u, sh = 22.0f * u;
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                const float lw = letter_w(r->label, hs, u);
+                const float tx = hk_strip(dl, p.x, p.y, (5.0f + 3 * 3.6f + 3.0f) * (sh / u / 18.0f) * u + lw + 12.0f * u,
+                                          sh, u);
+                letter(dl, ImVec2(tx, p.y + (sh - hs) * 0.5f), r->label, hs, u32(kHkWhite), u);
+                ImGui::Dummy(ImVec2(0.0f, sh + 9.0f * u));
                 ImGui::PopID();
                 continue;
             }
@@ -1090,11 +1193,18 @@ void build_menu(int fb_w, int fb_h)
             }
             if (!en) ImGui::BeginDisabled();
             const float fh = ImGui::GetFrameHeight();
+            /* On GRAFFITI's yellow band the row speaks in ink, as the
+             * HUD letters its yellow plates; values take the HUD's
+             * yellow off the band. */
+            const bool on_band = graffiti && i == g_focus_row;
+            const ImVec4 row_text = on_band ? kHkInk : kText;
+            const ImVec4 row_value = graffiti ? kHkYelT : kAmber;
             switch (r->kind) {
             case DK_R_CHECK: {
                 draw_band(i, fh);
                 if (i == g_focus_row) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + focus_dx);
-                ImGui::TextUnformatted(r->label);
+                if (on_band) ImGui::TextColored(kHkInk, "%s", r->label);
+                else ImGui::TextUnformatted(r->label);
                 bool v = r->get(r->arg) != 0;
                 const char *word = v ? "ON" : "OFF";
                 float word_w = ImGui::CalcTextSize(word).x;
@@ -1107,19 +1217,22 @@ void build_menu(int fb_w, int fb_h)
                 ImGui::SameLine(0.0f, 0.0f);
                 ImGui::SetCursorPosX(right - word_w - fh - 8.0f * u);
                 if (graffiti) {
-                    /* OFF lifted to near-white and both words in
-                     * bold (a second pass), the box given an edge
-                     * that reads on the teal: OFF was the hardest
-                     * thing on the page to see. */
-                    ImGui::TextColored(v ? kCyan : kOffBright, "%s", word);
-                    dl->AddText(ImVec2(ImGui::GetItemRectMin().x + 0.7f * u, ImGui::GetItemRectMin().y),
-                                u32(v ? kCyan : kOffBright), word);
+                    /* OFF in the HUD's white and ON in its cyan, both
+                     * in bold (a second pass), ink on the band: OFF
+                     * was the hardest thing on the page to see. The
+                     * box is the HUD's empty segment, keylined in ink,
+                     * with a cyan tick. */
+                    const ImVec4 wc = on_band ? kHkInk : v ? kHkCyanT : kHkWhite;
+                    ImGui::TextColored(wc, "%s", word);
+                    dl->AddText(ImVec2(ImGui::GetItemRectMin().x + 0.7f * u, ImGui::GetItemRectMin().y), u32(wc), word);
                     ImGui::SameLine(0.0f, 6.0f * u);
-                    ImGui::PushStyleColor(ImGuiCol_Border, kBoxEdge);
-                    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.5f * u);
+                    ImGui::PushStyleColor(ImGuiCol_Border, kHkInk);
+                    ImGui::PushStyleColor(ImGuiCol_FrameBg, kHkEmpty);
+                    ImGui::PushStyleColor(ImGuiCol_CheckMark, kHkCyanT);
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 2.0f * u);
                     if (ImGui::Checkbox("##box", &v)) r->set(r->arg, v ? 1 : 0);
                     ImGui::PopStyleVar();
-                    ImGui::PopStyleColor();
+                    ImGui::PopStyleColor(3);
                 } else {
                     ImGui::TextColored(v ? kCyan : kOffWord, "%s", word);
                     ImGui::SameLine(0.0f, 6.0f * u);
@@ -1165,13 +1278,13 @@ void build_menu(int fb_w, int fb_h)
                 if (dk_menu_skin_ok())
                     dl->PushClipRect(ImVec2(rp.x, rp.y), ImVec2(c0.x - 8.0f * u, rp.y + fh), true);
                 dl->AddText(ImVec2(tx, rp.y + (fh - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kText : kDisabled), r->label);
+                            u32(en ? row_text : kDisabled), r->label);
                 if (dk_menu_skin_ok())
                     dl->PopClipRect();
                 dl->AddRectFilled(c0, c1, u32(kChipFace), 3.0f * u);
                 dl->AddRect(c0, c1, u32(en ? kChipEdge : kDisEdge), 3.0f * u, 1.0f, 0);
                 dl->AddText(ImVec2(c0.x + 8.0f * u, c0.y + (chh - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kAmber : kDisabled), val);
+                            u32(en ? row_value : kDisabled), val);
                 float tri_x = c0.x + 11.0f * u + vw, tri_cy = (c0.y + c1.y) * 0.5f;
                 if (!dk_menu_skin_ok())
                     dl->AddTriangleFilled(ImVec2(tri_x, tri_cy - 4.0f * u), ImVec2(tri_x, tri_cy + 4.0f * u),
@@ -1240,7 +1353,7 @@ void build_menu(int fb_w, int fb_h)
                 if (dk_menu_skin_ok())
                     dl->PushClipRect(ImVec2(rp.x, rp.y), ImVec2(c0.x - 8.0f * u, rp.y + fh), true);
                 dl->AddText(ImVec2(tx, rp.y + (fh - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kText : kDisabled), r->label);
+                            u32(en ? row_text : kDisabled), r->label);
                 if (dk_menu_skin_ok())
                     dl->PopClipRect();
                 dl->AddRectFilled(c0, c1, u32(en ? kActFace : kActDis), 3.0f * u);
@@ -1254,7 +1367,7 @@ void build_menu(int fb_w, int fb_h)
                     ? c0.x + ((c1.x - c0.x) - ImGui::CalcTextSize("RUN").x) * 0.5f
                     : c0.x + 13.0f * u;
                 dl->AddText(ImVec2(run_tx, c0.y + ((c1.y - c0.y) - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kAmber : kDisabled), "RUN");
+                            u32(en ? row_value : kDisabled), "RUN");
                 if (activated && en && r->run) r->run(r->arg);
                 break;
             }
@@ -1317,16 +1430,24 @@ void build_menu(int fb_w, int fb_h)
                     if (bw > rw) bw = rw;
                     const float bh = pady + hs.y + 3.0f * u + cap + pady * 0.6f;
                     ImVec2 rp = ImGui::GetCursorScreenPos();
-                    dl->AddRectFilled(rp, ImVec2(rp.x + bw, rp.y + bh), u32(kLcdFace), 3.0f * u);
-                    dl->AddRect(rp, ImVec2(rp.x + bw, rp.y + bh), u32(kLcdEdge), 3.0f * u, 0, 1.5f * u);
-                    const ImVec2 vp(rp.x + padx, rp.y + pady);
-                    dl->AddText(f, big, vp, u32(kLcdInk), head, nullptr, wrap_w);
-                    dl->AddText(f, big, ImVec2(vp.x + 0.7f * u, vp.y), u32(kLcdInk), head, nullptr, wrap_w);
+                    /* The display is the HUD's race timer: a black
+                     * strip, keylined, the figures in its cyan and
+                     * the caption line in its deeper cyan. Its slant
+                     * is shallow so the lines still sit square. */
+                    const float k = 1.6f * u, lean = 6.0f * u;
+                    rp.x += k;  /* the keyline stays inside the pane */
+                    if (bw + lean + 2.0f * k > rw) bw = rw - lean - 2.0f * k;
+                    ImVec2 lp[4];
+                    hk_para(lp, rp.x, rp.y + k, bw, bh, lean);
+                    hk_shape(dl, lp, 4, k, kHkStrip, kHkStrip);
+                    const ImVec2 vp(rp.x + padx + lean * 0.6f, rp.y + k + pady);
+                    dl->AddText(f, big, vp, u32(kHkCyanT), head, nullptr, wrap_w);
+                    dl->AddText(f, big, ImVec2(vp.x + 0.7f * u, vp.y), u32(kHkCyanT), head, nullptr, wrap_w);
                     const float cy2 = vp.y + hs.y + 3.0f * u;
-                    dl->AddText(f, cap, ImVec2(rp.x + padx, cy2), u32(kLcdEdge), r->label);
+                    dl->AddText(f, cap, ImVec2(rp.x + padx + lean * 0.2f, cy2), u32(kHkCyanB), r->label);
                     if (tail[0])
-                        dl->AddText(f, cap, ImVec2(rp.x + bw - padx - tw2, cy2), u32(kLcdEdge), tail);
-                    ImGui::Dummy(ImVec2(rw, bh));
+                        dl->AddText(f, cap, ImVec2(rp.x + bw - padx - tw2, cy2), u32(kHkCyanB), tail);
+                    ImGui::Dummy(ImVec2(rw, bh + 2.0f * k + 2.0f * u));
                     break;
                 }
                 if (dk_menu_skin_ok()) {
@@ -1386,7 +1507,7 @@ void build_menu(int fb_w, int fb_h)
                     dk_menu_draw_panel_wash(dl, rp, ImVec2(rp.x + rw, rp.y + total_h), 0.30f, 10.0f * u);
                 float tx = rp.x + (i == g_focus_row ? focus_dx : 0.0f);
                 dl->AddText(ImVec2(tx, rp.y + (fh - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kText : kDisabled), r->label);
+                            u32(en ? row_text : kDisabled), r->label);
                 dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
                             ImVec2(tx, rp.y + fh + gap_y),
                             u32(en ? kHelpBody : kDisabled), v, nullptr, wrap_w);
@@ -1412,10 +1533,10 @@ void build_menu(int fb_w, int fb_h)
                 char vbuf[32];
                 snprintf(vbuf, sizeof vbuf, "%.0f", double(v));
                 float tx = rp.x + (i == g_focus_row ? focus_dx : 0.0f);
-                dl->AddText(ImVec2(tx, rp.y + 2.0f * u), u32(en ? kText : kDisabled), r->label);
+                dl->AddText(ImVec2(tx, rp.y + 2.0f * u), u32(en ? row_text : kDisabled), r->label);
                 float vw = ImGui::CalcTextSize(vbuf).x;
                 dl->AddText(ImVec2(rp.x + rw - vw, rp.y + 2.0f * u),
-                            u32(en ? (fine ? kCyan : kAmber) : kDisabled), vbuf);
+                            u32(en ? (fine ? kCyan : on_band ? kHkInk : row_value) : kDisabled), vbuf);
                 float reserve = ImGui::CalcTextSize("-10000").x + 10.0f * u;
                 float tx1 = rp.x + rw - reserve;
                 float ty = rp.y + fh + 6.0f * u;
@@ -1425,7 +1546,7 @@ void build_menu(int fb_w, int fb_h)
                 dl->AddRectFilled(ImVec2(rp.x, ty), ImVec2(tx1, ty + 3.0f * u), u32(kTxtShadow));
                 if (frac > 0.0f)
                     dl->AddRectFilled(ImVec2(rp.x, ty), ImVec2(rp.x + (tx1 - rp.x) * frac, ty + 3.0f * u),
-                                      u32(kOrange));
+                                      u32(graffiti ? kHkCyanB : kOrange));
                 float kx = rp.x + (tx1 - rp.x) * frac;
                 dl->AddRectFilled(ImVec2(kx - 2.0f * u, ty - 1.0f * u), ImVec2(kx + 2.0f * u, ty + 4.0f * u),
                                   u32(kSelShadow));
@@ -1477,8 +1598,8 @@ void build_menu(int fb_w, int fb_h)
     }
     /* ── The help pane: the focused row's own words ── */
     ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, kHelpFace);
-    ImGui::PushStyleColor(ImGuiCol_Border, kRowsEdge);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, graffiti ? kHkStrip : kHelpFace);
+    ImGui::PushStyleColor(ImGuiCol_Border, graffiti ? kHkInk : kRowsEdge);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * u, 12.0f * u));
     ImGui::BeginChild("##help", ImVec2(0.0f, body_h), ImGuiChildFlags_Borders);
     ImGui::PushFont(nullptr, 15.0f * u);  // the pane speaks a step quieter than the rows
@@ -1486,7 +1607,8 @@ void build_menu(int fb_w, int fb_h)
         int hi = focused_now >= 0 ? focused_now : g_focus_row;
         const DkRow *hr = hi >= 0 && hi < pg.nrows ? &rows[hi] : nullptr;
         if (graffiti) {
-            /* HELP as a small cyan sticker, its corner lifting. */
+            /* HELP as a small HUD plate in cyan, corners cut, keylined,
+             * lettered in ink. */
             const float ts = 13.0f * u, tw = letter_w("HELP", ts, u);
             const ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
@@ -1495,10 +1617,11 @@ void build_menu(int fb_w, int fb_h)
             ImDrawList *hdl = ImGui::GetWindowDrawList();
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
-            const int v0 = hdl->VtxBuffer.Size;
-            sticker(hdl, a, b, u32(kCyan), u32(kInk), 1.2f * u, 6.0f * u, 2.5f * u);
-            letter(hdl, ImVec2(c.x - tw * 0.5f - 2.0f * u, c.y - ts * 0.5f), "HELP", ts, u32(kInk), u);
-            rotate_since(hdl, v0, c, -0.04f);
+            const float hh = b.y - a.y, lean = hh * 0.30f;
+            ImVec2 hp[6];
+            const int n = hk_cut(hp, a.x + 2.0f * u, a.y, b.x - a.x - lean - 4.0f * u, hh, lean, 5.0f * u);
+            hk_shape(hdl, hp, n, 1.5f * u, kHkCyanT, kHkCyanB);
+            letter(hdl, ImVec2(c.x - tw * 0.5f, c.y - ts * 0.5f), "HELP", ts, u32(kHkInk), u);
         } else if (dk_menu_skin_ok()) {
             plate("##HELP", ImVec2(dk_menu_game_text_width("HELP", 11.0f * u) + 16.0f * u, 26.0f * u), kCyan, kInk);
             ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
@@ -1514,7 +1637,8 @@ void build_menu(int fb_w, int fb_h)
             ImGui::Dummy(ImVec2(0.0f, 4.0f * u));
             ImGui::PushTextWrapPos(0.0f);
             if (graffiti) {
-                /* The row's name lettered in orange; under it, when the
+                /* The row's name lettered in the HUD's yellow, keylined;
+                 * under it, when the
                  * row's help says it waits for the next start (or its
                  * section is a RESTART one), a chip that says so, so
                  * nobody reads a whole paragraph to find out. */
@@ -1523,7 +1647,7 @@ void build_menu(int fb_w, int fb_h)
                 const float avail = ImGui::GetContentRegionAvail().x;
                 float nsz = ns;
                 if (letter_w(hr->label, nsz, u) > avail) nsz *= avail / letter_w(hr->label, nsz, u);
-                letter(hdl, ImGui::GetCursorScreenPos(), hr->label, nsz, u32(kHelpName), u);
+                hk_letter(hdl, ImGui::GetCursorScreenPos(), hr->label, nsz, u32(kHkYelT), u);
                 ImGui::Dummy(ImVec2(0.0f, ns + 2.0f * u));
                 if (applies_next_start(rows, hi)) {
                     ImFont *f = ImGui::GetFont();
@@ -1532,13 +1656,14 @@ void build_menu(int fb_w, int fb_h)
                     const float cw = f->CalcTextSizeA(cs, FLT_MAX, 0.0f, chip_txt).x + 22.0f * u, ch = 19.0f * u;
                     ImGui::Dummy(ImVec2(0.0f, 2.0f * u));
                     const ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + cw, a.y + ch);
-                    ImVec4 wash = kOrange;
-                    wash.w = 0.14f;
-                    hdl->AddRectFilled(a, b, u32(wash), ch * 0.5f);
-                    hdl->AddRect(a, b, u32(kOrange), ch * 0.5f, 0, 1.3f * u);
+                    /* The HUD's BOOST READY plate: yellow, keylined,
+                     * lettered in ink. */
+                    ImVec2 cp[4];
+                    hk_para(cp, a.x + 1.5f * u, a.y, cw - ch * 0.30f, ch, ch * 0.30f);
+                    hk_shape(hdl, cp, 4, 1.4f * u, kHkYelT, kHkYelB);
                     const ImVec2 tp(a.x + 11.0f * u, a.y + (ch - cs) * 0.5f);
-                    hdl->AddText(f, cs, tp, u32(kOrange), chip_txt);
-                    hdl->AddText(f, cs, ImVec2(tp.x + 0.6f * u, tp.y), u32(kOrange), chip_txt);
+                    hdl->AddText(f, cs, tp, u32(kHkInk), chip_txt);
+                    hdl->AddText(f, cs, ImVec2(tp.x + 0.6f * u, tp.y), u32(kHkInk), chip_txt);
                     ImGui::Dummy(ImVec2(cw, ch));
                 }
             } else if (dk_menu_skin_ok() && dk_menu_game_text_covered(hr->label)) {
@@ -1632,17 +1757,28 @@ void build_menu(int fb_w, int fb_h)
              * Title and the font pages), so the D-pad is a drawn
              * cross and Minus a drawn dash, in the footer's own
              * chip language -- drawn iconography, not game art. */
+            /* A drawn key's face. GRAFFITI draws it as the HUD's
+             * tile (black, corners cut, keylined) beside the game's
+             * own tiles; CLASSIC keeps its rounded chip. */
+            auto key_face = [&](float kx, float kw) {
+                if (graffiti) {
+                    ImVec2 kp[6];
+                    const int n = hk_cut(kp, kx, fp0.y, kw - 2.0f * u, ih, 2.0f * u, 4.0f * u);
+                    hk_shape(wdl, kp, n, 1.3f * u, kHkStrip, kHkStrip, false);
+                    return;
+                }
+                wdl->AddRectFilled(ImVec2(kx, fp0.y), ImVec2(kx + kw, fp0.y + ih), u32(kKeyFace), round);
+                wdl->AddRect(ImVec2(kx, fp0.y), ImVec2(kx + kw, fp0.y + ih), border, round, 1.0f, 0);
+            };
             auto dpad_chip = [&]() {
-                wdl->AddRectFilled(ImVec2(x, fp0.y), ImVec2(x + ih, fp0.y + ih), u32(kKeyFace), round);
-                wdl->AddRect(ImVec2(x, fp0.y), ImVec2(x + ih, fp0.y + ih), border, round, 1.0f, 0);
+                key_face(x, ih);
                 const float hw = 3.5f * u, hl = 7.5f * u, cx = x + ih * 0.5f;
                 wdl->AddRectFilled(ImVec2(cx - hw, cy - hl), ImVec2(cx + hw, cy + hl), u32(kKeyText), 1.5f * u);
                 wdl->AddRectFilled(ImVec2(cx - hl, cy - hw), ImVec2(cx + hl, cy + hw), u32(kKeyText), 1.5f * u);
                 x += ih;
             };
             auto dash_chip = [&]() {
-                wdl->AddRectFilled(ImVec2(x, fp0.y), ImVec2(x + ih, fp0.y + ih), u32(kKeyFace), round);
-                wdl->AddRect(ImVec2(x, fp0.y), ImVec2(x + ih, fp0.y + ih), border, round, 1.0f, 0);
+                key_face(x, ih);
                 wdl->AddRectFilled(ImVec2(x + ih * 0.5f - 5.0f * u, cy - 1.5f * u),
                                    ImVec2(x + ih * 0.5f + 5.0f * u, cy + 1.5f * u),
                                    u32(kKeyText), 1.5f * u);
@@ -1665,9 +1801,8 @@ void build_menu(int fb_w, int fb_h)
                 /* No trigger tile exists in the game's art either:
                  * ZL ZR is a drawn chip in the same language. */
                 const float kw = ImGui::CalcTextSize("ZL ZR").x + 12.0f * u;
-                wdl->AddRectFilled(ImVec2(x, fp0.y), ImVec2(x + kw, fp0.y + ih), u32(kKeyFace), round);
-                wdl->AddRect(ImVec2(x, fp0.y), ImVec2(x + kw, fp0.y + ih), border, round, 1.0f, 0);
-                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(kKeyText), "ZL ZR");
+                key_face(x, kw);
+                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(graffiti ? kHkWhite : kKeyText), "ZL ZR");
                 x += kw;
                 job("SECTIONS");
             }

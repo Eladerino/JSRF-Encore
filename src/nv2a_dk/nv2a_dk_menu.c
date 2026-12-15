@@ -643,8 +643,8 @@ static void gpubudget_set(intptr_t a, int i)
   (void)a; snprintf(b, sizeof b, "%d", v);
   setenv("RECOMP_DK_GPU_MS", b, 1); options_set("RECOMP_DK_GPU_MS", b); }
 /* The menu's own look (CLASSIC is the menu as shipped; GRAFFITI
- * sprays the selection band and slaps the page tabs on as stickers,
- * the A/B Brandon asked for). RECOMP_MENU_LOOK in options.txt,
+ * sprays the selection band and draws the page in the Remade HUD's
+ * design, the A/B Brandon asked for). RECOMP_MENU_LOOK in options.txt,
  * exported to the environment by the launcher and set live here;
  * absent or any other value is CLASSIC, so existing files keep the
  * shipped look. A new key: no existing line changes meaning. */
