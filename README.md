@@ -619,9 +619,9 @@ empty tables in their place.
 - [SMAA](https://github.com/iryoku/smaa), the anti-aliasing filter.
 - devkitPro and libnx, the homebrew toolchain and library the Switch build
   is made with.
-- The JSRF Encore banner and `.nro` icon are our own drawings, set in Inter
-  (OFL), with sources in [`docs/branding/`](docs/branding/README.md). The
-  title lettering in the upstream banner (`docs/images/banner.png`) is
+- The JSRF Encore banner and `.nro` icon are our own drawings, lettered in
+  Sedgwick Ave Display and Inter (both OFL), with sources in
+  [`docs/branding/`](docs/branding/README.md). The title lettering in the upstream banner (`docs/images/banner.png`) is
   [Nise JSRF](https://www.dafont.com/nisejsrf.font), a free font by Yoyo.
 - Smilebit and SEGA, who made the game.
 
