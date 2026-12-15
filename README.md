@@ -85,7 +85,10 @@ Already working in development builds on real hardware:
   view that the game would otherwise skip. That extra scenery costs
   performance. It is planned as an option that is off by default, and the
   final option still needs its own hardware test.
-- **A new HUD, in part.** On a separate test build, with the stretched
+- **A new HUD, in part.** Its design and several of its elements come
+  from [ReJet](https://github.com/Rossybergg/ReJet) by Rossybergg, whose
+  menu and HUD work set the bar for presentation here. Full credit to
+  ReJet for that design. On a separate test build, with the stretched
   picture and the Remade style chosen explicitly, the wired pieces were
   captured on real hardware: segmented health, spray can count and capacity,
   speed gauge, and chevron arrows with a BOOST READY plate. The Classic style
@@ -670,6 +673,11 @@ empty tables in their place.
   Display and Inter (both OFL), with its source in `docs/branding/`. The title lettering in the upstream banner
   (`docs/images/banner.png`) is [Nise JSRF](https://www.dafont.com/nisejsrf.font),
   a free font by Yoyo.
+- **Rossybergg**, whose [ReJet](https://github.com/Rossybergg/ReJet)
+  is where the new HUD's design and several of its elements come from,
+  and whose presentation work inspired the direction Encore is taking.
+  The HUD here is implemented in this project's own code, with no ReJet
+  code or art files used, but the design debt is direct and it is his.
 - Smilebit and SEGA, who made the game.
 
 Licences and full attributions for third-party code are in [NOTICE](NOTICE).

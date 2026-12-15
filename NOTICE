@@ -204,3 +204,14 @@ MPL-2.0 — debug server core (SwitchWakerHD)
 
 
 Contributors to xboxrecomp itself are credited in CONTRIBUTORS.md.
+
+
+Design credit -- ReJet, by Rossybergg
+--------------------------------------
+
+  https://github.com/Rossybergg/ReJet
+
+  The new HUD's design and several of its elements come from ReJet, and
+  its presentation work inspired the direction of this port. No ReJet
+  code or art files are included here; the implementation is this
+  project's own. The design credit is Rossybergg's regardless.
