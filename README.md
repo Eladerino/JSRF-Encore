@@ -120,8 +120,11 @@ from your own copy of the game.
   text beside it. It has seven pages: Display, Graphics, Controller,
   Cheats, Music, Developer and Info. Choices are kept in the settings
   file beside the .nro (some rows also write `options.txt`) and survive
-  restarts unless marked session-only. Display carries just the frame
-  settings (render scale, the frame rate cap, the counters). Graphics
+  restarts unless marked session-only. Display carries the frame
+  settings (render scale, the frame rate cap, the counters) and the
+  menu's own look: CLASSIC, or GRAFFITI, which sprays the selected row
+  on like paint and puts the page tabs on as stickers
+  (`RECOMP_MENU_LOOK=classic|graffiti` in `options.txt`). Graphics
   carries the picture (the widescreen setting, anisotropic
   filtering) and a post-processing section: a CRT filter,
   a vignette, anti-aliasing and sharpening, all off by default.

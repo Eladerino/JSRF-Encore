@@ -642,6 +642,19 @@ static void gpubudget_set(intptr_t a, int i)
 { char b[16]; int v = i == 5 ? gpubudget_value() : k_gpubudget_values[i];   /* the custom entry keeps its value */
   (void)a; snprintf(b, sizeof b, "%d", v);
   setenv("RECOMP_DK_GPU_MS", b, 1); options_set("RECOMP_DK_GPU_MS", b); }
+/* The menu's own look (CLASSIC is the menu as shipped; GRAFFITI
+ * sprays the selection band and slaps the page tabs on as stickers,
+ * the A/B Brandon asked for). RECOMP_MENU_LOOK in options.txt,
+ * exported to the environment by the launcher and set live here;
+ * absent or any other value is CLASSIC, so existing files keep the
+ * shipped look. A new key: no existing line changes meaning. */
+static const char *k_look_choices[] = { "CLASSIC", "GRAFFITI" };
+static int  look_get(intptr_t a)
+{ (void)a; const char *e = getenv("RECOMP_MENU_LOOK"); return (e && !strcmp(e, "graffiti")) ? 1 : 0; }
+static void look_set(intptr_t a, int i)
+{ (void)a; setenv("RECOMP_MENU_LOOK", i ? "graffiti" : "classic", 1);
+  options_set("RECOMP_MENU_LOOK", i ? "graffiti" : "classic"); }
+int dk_menu_look(void) { return look_get(0); }
 static const DkRow k_display_rows[] = {
     SECTION("FRAME"),
     CHOICE("RENDER SCALE", "How much detail the picture is drawn with inside, before it is shown at the screen's size. Auto follows the screen; Max is the sharpest and the slowest. Applies at once and is kept in options.txt.", scale_get, scale_set, k_scale_choices),
@@ -651,6 +664,8 @@ static const DkRow k_display_rows[] = {
     CHECK("SHOW FRAME RATE", "A small counter in the corner of the picture: frames shown each second. SHOW FRAME TIME (MS) and SHOW DRAWS (DRW/F), the two rows under this one, can each add a figure under the number. Applies at once and is kept in options.txt.", fps_get, fps_set),
     CHECK("SHOW FRAME TIME (MS)", "Add the longest gap between two frames, in milliseconds, under the frame rate counter's number: a stutter shows here even while the rate reads high. It appears only while SHOW FRAME RATE is on. Applies at once and is kept in options.txt.", fpsms_get, fpsms_set),
     CHECK("SHOW DRAWS (DRW/F)", "Add the draws in each frame, averaged over the counter's half second, under the frame rate counter's number: the heavier a scene is to draw, the higher it reads. It appears only while SHOW FRAME RATE is on. Applies at once and is kept in options.txt.", fpsdrw_get, fpsdrw_set),
+    SECTION("MENU"),
+    CHOICE("MENU LOOK", "How this menu looks. CLASSIC is the menu as it has always been; GRAFFITI sprays the selected row on like paint, drips and all, and puts the page tabs on as stickers. Only the look changes, never a setting. Applies at once and is kept in options.txt.", look_get, look_set, k_look_choices),
 };
 
 /* Graphics */
@@ -1928,6 +1943,7 @@ static void reset_apply(void)
     fps_set(0, 0);          /* show_fps=0 */
     fpsms_set(0, 0);        /* show_fps_ms=0 */
     fpsdrw_set(0, 0);       /* show_fps_drw=0 */
+    look_set(0, 0);         /* CLASSIC: the menu as shipped */
     /* Graphics */
     wide_set(0, 1);         /* widescreen=1: the shipped file's filled screen */
     aniso_set(0, 2);        /* 4X: the shipped aniso=4 */
