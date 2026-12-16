@@ -712,8 +712,13 @@ Licences and full attributions for third-party code are in [NOTICE](NOTICE).
 
 ## License
 
-MIT for this project's own code; the MCPX audio-processor code extracted from
-xemu is LGPL-2.1-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+JSRF Encore is a detached fork, and since December 16, 2026 the program as a
+whole is under the GNU General Public License, version 3
+([LICENSE](LICENSE)). Code that came from JSRF Unleashed and xboxrecomp was
+published under MIT and keeps that notice
+([LICENSES/MIT-xboxrecomp.txt](LICENSES/MIT-xboxrecomp.txt)); the MCPX
+audio-processor code extracted from xemu stays LGPL-2.1-or-later. See
+[NOTICE](NOTICE) for every third-party part and its licence.
 
 ## Legal notice
 

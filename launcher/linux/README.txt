@@ -111,7 +111,8 @@ affiliated with or endorsed by SEGA. This package contains the engine -- the
 runtime and the game's code, machine-translated to native code -- and no game
 data.
 
-Licences: MIT for this project's own code; the MCPX audio-processor code
+Licences: GPL-3.0 for JSRF Encore as a whole, with the MIT notice kept for
+code from JSRF Unleashed and xboxrecomp; the MCPX audio-processor code
 extracted from xemu is LGPL-2.1-or-later; the bundled SDL2 library is under
 the zlib licence. See the licences/ folder. Source code:
 https://github.com/JuMatt/JetSetRadioFuture-Unleashed

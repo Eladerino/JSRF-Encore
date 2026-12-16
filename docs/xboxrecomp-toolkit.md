@@ -453,14 +453,16 @@ A: C is portable, debuggable, and the compiler optimizes it for you. You can rea
 
 ## License
 
-**MIT** — see [LICENSE](LICENSE). Third-party components keep their original
-licence:
+xboxrecomp itself is **MIT**, see [LICENSES/MIT-xboxrecomp.txt](../LICENSES/MIT-xboxrecomp.txt).
+JSRF Encore, which carries this toolkit, is GPL-3.0 as a whole (see
+[LICENSE](../LICENSE) and [NOTICE](../NOTICE)). Third-party components keep
+their original licence:
 
 | Component | Licence | Copyright |
 |---|---|---|
 | the MCPX APU sources in `src/apu/` | LGPL-2.1-or-later | espes; Jannik Vogel; Matt Borgerson |
 | `src/nv2a/nv2a_regs.h` | LGPL-2.1-or-later | espes; Jannik Vogel |
-| everything else | MIT | sp00nz and contributors |
+| xboxrecomp's own code | MIT | sp00nz and contributors |
 
 The APU and the NV2A register definitions were extracted from
 [xemu](https://github.com/xemu-project/xemu) and are that project's work, not

@@ -1,5 +1,11 @@
 # Third-party licence texts
 
+`MIT-xboxrecomp.txt` is the MIT License with sp00nz's copyright, which was
+the top-level `LICENSE` until JSRF Encore moved to GPL-3.0 on 2026-12-16. It
+applies to the code inherited from xboxrecomp and JSRF Unleashed, and keeps
+that code's MIT notice as the MIT License requires. The top-level `LICENSE`
+is now the verbatim GNU General Public License, version 3.
+
 `LGPL-2.1.txt` is the verbatim GNU Lesser General Public License v2.1, from
 
     https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt

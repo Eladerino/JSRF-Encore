@@ -1,9 +1,18 @@
-xboxrecomp — third-party attribution
-====================================
+JSRF Encore — licence and third-party attribution
+=================================================
 
-xboxrecomp is MIT licensed (see LICENSE). The components listed below are
-not, and are included here under their original licences with their original
-copyright intact. They are other people's work and are credited as such.
+JSRF Encore is a detached fork of JSRF Unleashed (JuMatt), which is built on
+xboxrecomp (sp00nz). Since 2026-12-16 the program as a whole is distributed
+under the GNU General Public License, version 3 (see LICENSE). Changes made
+in JSRF Encore from that date are GPL-3.0, copyright Eladerino and
+contributors.
+
+Code that came from xboxrecomp and JSRF Unleashed was published under the
+MIT License and keeps that notice: the MIT text with sp00nz's copyright is in
+LICENSES/MIT-xboxrecomp.txt, and files that carry an MIT header keep it. MIT,
+LGPL-2.1-or-later, MPL-2.0, zlib and ISC code may all be combined in a
+GPL-3.0 program; each part listed below keeps its own licence and notice.
+They are other people's work and are credited as such.
 
 
 LGPL-2.1-or-later — extracted from xemu
@@ -140,8 +149,7 @@ Dear ImGui — in-game menu library
   LICENSES/imgui-MIT.txt), vendored unmodified. The menu drawn with
   it (src/menu) is adapted from the in-game menu of JSRF-PC
   (https://github.com/spriteice/JSRF-PC), a fork of the same upstream
-  project, under the same MIT terms as the rest of this project's own
-  code (see LICENSE).
+  project, under its MIT terms (see LICENSES/MIT-xboxrecomp.txt).
 
 
 MIT — deko3d renderer basis (skeammer/jsrf-nx)
@@ -196,14 +204,15 @@ MPL-2.0 — debug server core (SwitchWakerHD)
   That is how to obtain the source, per MPL-2.0 section 3.2.
 
   The game's own commands on the server live in
-  src/nv2a_dk/jsrf_debug_server.cpp (this project's code, MIT as the
-  rest of the project). The Dear ImGui deko backend,
+  src/nv2a_dk/jsrf_debug_server.cpp (this project's own code, under
+  the project's licence). The Dear ImGui deko backend,
   src/nv2a_dk/nv2a_dk_imgui_dk.cpp, adapted from SwitchWakerHD's
   overlay_dk.cpp, is likewise MPL-2.0; the licence line is in that
   file's header.
 
 
-Contributors to xboxrecomp itself are credited in CONTRIBUTORS.md.
+Contributors to xboxrecomp itself are credited in CONTRIBUTORS.md; its MIT
+licence text, with sp00nz's copyright, is LICENSES/MIT-xboxrecomp.txt.
 
 
 Design credit -- ReJet, by Rossybergg

@@ -150,7 +150,7 @@ the file, or just say so on the issue.
 
 ## License
 
-This project is licensed under the **MIT License**. By submitting a contribution, you agree that your work will be released under the same license.
+JSRF Encore is licensed under the **GNU General Public License, version 3** (see `LICENSE`). By submitting a contribution, you agree that your work will be released under the same license. Code inherited from JSRF Unleashed and xboxrecomp keeps its MIT notice (`LICENSES/MIT-xboxrecomp.txt`).
 
 The exception is the xemu-derived code under `src/apu/` and
 `src/nv2a/nv2a_regs.h`, which is LGPL-2.1-or-later and stays that way — see

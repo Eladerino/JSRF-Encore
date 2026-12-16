@@ -97,8 +97,9 @@ else
   echo "note: no icon built (needs iconutil); the app gets the generic one"
 fi
 
-# The licences travel with the binary (MIT; the xemu audio code is LGPL).
-for f in LICENSE NOTICE LICENSES/LGPL-2.1.txt; do
+# The licences travel with the binary (GPL-3.0, with the inherited MIT notice;
+# the xemu audio code is LGPL).
+for f in LICENSE NOTICE LICENSES/LGPL-2.1.txt LICENSES/MIT-xboxrecomp.txt; do
   [ -f "$here/../$f" ] && cp "$here/../$f" "$app/Contents/Resources/$(basename "${f%.txt}").txt"
 done
 
