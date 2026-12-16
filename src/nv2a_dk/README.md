@@ -36,7 +36,7 @@ compiler keeps its separate license in `src/third_party/uam/LICENSE`.
   title's NV2A vertex program (decoded on the CPU, `vp_decode1`); the
   fragment shader evaluates the register combiners. They draw everything,
   slowly.
-- **The shader pack** (`sdmc:/switch/jsrf-unleashed/dk_shaders.pak`): a dedicated shader
+- **The shader pack** (`sdmc:/switch/jsrf-encore/dk_shaders.pak`): a dedicated shader
   per vertex program and per combiner setup, from the shader
   generator (`dk_shadergen.c`, through
   `dk_gen.c`) compiled with uam. Used wherever it has the setup; the
@@ -52,7 +52,7 @@ a library from `src/third_party/uam`), on a thread of its own:
 
 1. every vertex shader and pixel shader the game's XBE ships
    (`dk_xbe_scan.c`), read from `game/default.xbe`, and keys from earlier
-   runs in `sdmc:/switch/jsrf-unleashed/dk_keys.bin` -- before the game starts:
+   runs in `sdmc:/switch/jsrf-encore/dk_keys.bin` -- before the game starts:
    the first start shows an amber loading bar while these shaders are built.
    Later starts find them in the pack and go straight on;
    `RECOMP_DK_COMPILE_WAIT=0` lets the game start at once and builds them
@@ -73,7 +73,7 @@ the compiler off.
 
 The log says what it did:
 
-    [DK] compiler up: builds what sdmc:/switch/jsrf-unleashed/dk_shaders.pak lacks ...
+    [DK] compiler up: builds what sdmc:/switch/jsrf-encore/dk_shaders.pak lacks ...
     [DK] compiler: ... shaders from .../default.xbe to build
     [DK] compiler: 50 of <n> built (<t> s)
     [DK] compiler: <n> shaders built in <t> s (0 failed); <n> added to ... this run
@@ -145,7 +145,7 @@ made anew). Fill costs grow with the pixel count.
 | `RECOMP_DK_PIXEL_ALIGN=0` | at an internal resolution, positions are not moved onto the image's pixel centres, as before (2D quads then miss the first column and row: lines along the left and top of some cutscenes) |
 | `RECOMP_DK_ZCLAMP=vertex` | depth clamped per vertex in the shaders, as before (geometry next to the camera then lost to what is behind it) |
 | `RECOMP_DK_KEYS=0` | do not record new shader keys |
-| `RECOMP_DK_DIR=<dir>` | where the pack and keys live (default `sdmc:/switch/jsrf-unleashed`) |
+| `RECOMP_DK_DIR=<dir>` | where the pack and keys live (default `sdmc:/switch/jsrf-encore`) |
 
 For a checking build, configure with `-DXBOXRECOMP_DEKO3D_DEBUG=ON`; deko3d's
 checking library reports API misuse, with extra CPU overhead.

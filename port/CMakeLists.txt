@@ -556,16 +556,18 @@ if(SWITCH)
     endif()
     nx_generate_nacp(
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/jsrf_recomp.nacp"
-        NAME "JSRF Unleashed NX"
-        AUTHOR "Eladerino & JuMatt"
+        NAME "JSRF Encore"
+        AUTHOR "Eladerino"
         VERSION "${JSRF_DISPLAY_VERSION}")
-    # An icon only when one is handed to the build from outside the
-    # repo (JSRF_ICON, a 256x256 baseline JPEG): the icon is part of
-    # the distributed .nro, so no game artwork ships in it. Without
-    # one, devkitPro's default icon is used, as before.
-    set(JSRF_ICON "" CACHE FILEPATH "Optional .nro icon (256x256 JPEG) kept outside the repo")
+    # The icon is part of the distributed .nro, so it has to be art we
+    # own: port/switch/icon.jpg is our own drawing (source in
+    # docs/branding/), with nothing taken from the game. The homebrew
+    # menu only reads a 256x256 baseline JPEG. JSRF_ICON still swaps
+    # in another file for a local build.
+    set(JSRF_ICON "${CMAKE_CURRENT_SOURCE_DIR}/switch/icon.jpg" CACHE FILEPATH
+        ".nro icon, a 256x256 baseline JPEG")
     if(JSRF_ICON AND EXISTS "${JSRF_ICON}")
-        message(STATUS "NRO icon (from outside the repo): ${JSRF_ICON}")
+        message(STATUS "NRO icon: ${JSRF_ICON}")
         nx_create_nro(jsrf_recomp
             NACP "${CMAKE_CURRENT_BINARY_DIR}/jsrf_recomp.nacp"
             ICON "${JSRF_ICON}")

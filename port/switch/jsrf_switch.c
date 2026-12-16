@@ -4,8 +4,8 @@
  * hbmenu (title takeover) loads the .nro and calls its main (main.c),
  * which comes here. The layout on the SD card:
  *
- *   sdmc:/switch/jsrf-unleashed/
- *     jsrf-unleashed.nro      this program
+ *   sdmc:/switch/jsrf-encore/
+ *     jsrf-encore.nro         this program
  *     game/                   default.xbe and Media/, or one .iso the
  *                             first launch unpacks into the folder
  *     save/                   the cache and the disk images
@@ -13,6 +13,9 @@
  *     Logs/last-run.log       this run's log (the four before it:
  *                               previous-run.log ... previous-run.4.log)
  *     tmp/                    TMPDIR (the platform layer's temp files)
+ *
+ * Up to v0.5.7 the folder was sdmc:/switch/jsrf-unleashed/; the first
+ * launch moves what is there into the new one (move_old_folder below).
  *
  * What the desktop launchers and the Android glue do before the engine
  * starts is done here: the environment (as the binary is loaded), the
@@ -161,7 +164,7 @@ u32 __nx_nv_transfermem_size = 32u << 20;
 __attribute__((aligned(16))) u8 __nx_exception_stack[0x4000];
 u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
 
-#define SWITCH_BASE "sdmc:/switch/jsrf-unleashed"
+#define SWITCH_BASE "sdmc:/switch/jsrf-encore"
 
 /* ---- crash report ---------------------------------------------------
  *
@@ -322,7 +325,7 @@ static void drop_custom_tracks_readme(const char *dir)
     f = fopen(path, "w");
     if (!f) return;
     fputs(
-"Custom tracks for JSRF Unleashed\n"
+"Custom tracks for JSRF Encore\n"
 "\n"
 "Put .adx files in this folder. They show up in the menu, under\n"
 "Music, in the CUSTOM TRACKS section, the next time you open it.\n"
@@ -601,7 +604,150 @@ static void opt_note(const char *fmt, const char *a, const char *b)
     snprintf(s_env_seen + n, sizeof s_env_seen - n, fmt, a, b);
 }
 
-__attribute__((constructor(101))) static void switch_env(void)
+/* ---- moving the pre-rename folder -----------------------------------
+ *
+ * Up to v0.5.7 everything lived in sdmc:/switch/jsrf-unleashed/. The
+ * first launch of a build with the new name moves it all into
+ * SWITCH_BASE, so saves, settings, custom tracks, the shader pack and
+ * the game files the player put there carry over without them doing
+ * anything.
+ *
+ * Each entry is moved with rename(), not copied. Both folders are on
+ * the same SD card, so a rename only rewrites the directory entry: it
+ * is instant even for several GB of game files, and there is never a
+ * moment with two half copies or a deleted original. A rename that
+ * Horizon refuses leaves the file where it was.
+ *
+ * Nothing in the new folder is ever replaced. When a name exists in
+ * both, a folder is merged entry by entry and a file stays where it is
+ * in the old folder, listed in the note left there. The one exception
+ * is options.txt: the release zip ships a fresh one, but the player's
+ * (which the menu writes) holds their settings, so the shipped copy is
+ * set aside under another name and the player's moves in.
+ *
+ * A move cut short (power off, a crash) is picked up on the next
+ * launch: whatever was moved is no longer in the old folder, and the
+ * marker that ends the check is only written once a full pass is done.
+ * .nro files are left alone, since one of them may be the program that
+ * is running right now.
+ *
+ * This runs in the first constructor, before switch_env reads
+ * options.txt, so the very first launch already reads the moved
+ * settings. The log is not open yet, so what happened is kept here and
+ * written to it from nv_switch_main. */
+#define SWITCH_OLD_BASE "sdmc:/switch/jsrf-unleashed"
+#define MOVE_NOTE       "MOVED-TO-JSRF-ENCORE.txt"
+#define MOVE_DONE       SWITCH_BASE "/.moved-from-jsrf-unleashed"
+#define MOVE_DEPTH_MAX  16
+
+static char s_move_left[1536];  /* what stayed behind, one per line */
+static int s_move_moved, s_move_kept, s_move_ran;
+
+static int path_kind(const char *p)   /* 0 missing, 1 file, 2 folder */
+{
+    struct stat st;
+    if (stat(p, &st)) return 0;
+    return S_ISDIR(st.st_mode) ? 2 : 1;
+}
+
+static void move_keep(const char *rel, const char *why)
+{
+    size_t n = strlen(s_move_left);
+    s_move_kept++;
+    snprintf(s_move_left + n, sizeof s_move_left - n, "  %s (%s)\n", rel, why);
+}
+
+static int is_nro(const char *name)
+{
+    size_t l = strlen(name);
+    return l > 4 && !strcasecmp(name + l - 4, ".nro");
+}
+
+static void move_tree(const char *from, const char *to, const char *rel, int depth)
+{
+    DIR *d;
+    struct dirent *e;
+    char **names = NULL;
+    size_t count = 0, cap = 0, i;
+
+    if (depth > MOVE_DEPTH_MAX) { move_keep(rel, "nested too deep"); return; }
+    /* Names first, moves after: renaming entries out of a folder while
+     * readdir walks it can make the walk skip some. */
+    if (!(d = opendir(from))) { move_keep(rel, "could not open"); return; }
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if (depth == 0 && (is_nro(e->d_name) || !strcmp(e->d_name, MOVE_NOTE))) continue;
+        if (count == cap) {
+            char **n = (char **)realloc(names, (cap = cap ? cap * 2 : 32) * sizeof *names);
+            if (!n) break;
+            names = n;
+        }
+        if (!(names[count] = strdup(e->d_name))) break;
+        count++;
+    }
+    closedir(d);
+
+    for (i = 0; i < count; i++) {
+        char src[768], dst[768], sub[512];
+        int sk, dk;
+        snprintf(src, sizeof src, "%s/%s", from, names[i]);
+        snprintf(dst, sizeof dst, "%s/%s", to, names[i]);
+        snprintf(sub, sizeof sub, "%s%s%s", rel, *rel ? "/" : "", names[i]);
+        sk = path_kind(src);
+        dk = path_kind(dst);
+        if (depth == 0 && dk == 1 && sk == 1 && !strcasecmp(names[i], "options.txt")) {
+            const char *aside = SWITCH_BASE "/options-release-default.txt";
+            if (!path_kind(aside) && !rename(dst, aside)) dk = 0;
+        }
+        if (!dk) {
+            /* Checked afterwards, not just by rename's result: the entry
+             * has to be at the new path and gone from the old one. */
+            if (!rename(src, dst) && path_kind(dst) == sk && !path_kind(src))
+                s_move_moved++;
+            else
+                move_keep(sub, "could not move");
+        } else if (sk == 2 && dk == 2) {
+            move_tree(src, dst, sub, depth + 1);
+            rmdir(src);   /* only goes if the merge emptied it */
+        } else {
+            move_keep(sub, "the new folder already has one");
+        }
+        free(names[i]);
+    }
+    free(names);
+}
+
+__attribute__((constructor(101))) static void move_old_folder(void)
+{
+    FILE *f;
+    if (path_kind(SWITCH_OLD_BASE) != 2 || path_kind(MOVE_DONE)) return;
+    s_move_ran = 1;
+    mkdir_p(SWITCH_BASE);
+    move_tree(SWITCH_OLD_BASE, SWITCH_BASE, "", 0);
+
+    if ((f = fopen(SWITCH_OLD_BASE "/" MOVE_NOTE, "w"))) {
+        fputs("JSRF Unleashed NX is now called JSRF Encore, and its folder\n"
+              "moved to sdmc:/switch/jsrf-encore/. Your saves, settings,\n"
+              "custom tracks and game files were moved there automatically.\n"
+              "\n"
+              "Launch jsrf-encore.nro from the new folder from now on. If it\n"
+              "is still in this folder, move it there first. .nro files are\n"
+              "never moved for you, since one of them may have been running.\n", f);
+        if (s_move_kept)
+            fprintf(f, "\nThese stayed here, so check them before deleting this folder:\n%s",
+                    s_move_left);
+        else
+            fputs("\nNothing else is left here, so this folder can be deleted.\n", f);
+        fclose(f);
+    }
+    if ((f = fopen(MOVE_DONE, "w"))) {
+        fputs("The move from sdmc:/switch/jsrf-unleashed/ is done. Delete this\n"
+              "file to make the next launch check that folder again.\n", f);
+        fclose(f);
+    }
+}
+
+__attribute__((constructor(102))) static void switch_env(void)
 {
     size_t i;
     static const char *const names[] = {
@@ -680,13 +826,13 @@ static int launched_as_applet(void)
 static void say_launch_mode_problem(void)
 {
     consoleInit(NULL);
-    printf("JSRF Unleashed\n\n"
+    printf("JSRF Encore\n\n"
            "This was started in applet mode (through the Album),\n"
            "which does not give the game enough memory or the\n"
            "system calls its memory design needs.\n\n"
            "Start it through title takeover instead:\n"
            "hold R while launching any installed game, and pick\n"
-           "JSRF Unleashed from the homebrew menu that opens.\n\n"
+           "JSRF Encore from the homebrew menu that opens.\n\n"
            "Press + to exit.\n");
     PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -1407,7 +1553,7 @@ int nv_switch_main(int argc, char **argv, int (*host)(void))
     setenv("JSRF_SAVE_DIR", save, 1);
     setenv("JSRF_SETTINGS_FILE", cfg, 1);
     setenv("TMPDIR", tmp, 1);
-    fprintf(stderr, "[SWITCH] JSRF Unleashed %s\n[SWITCH] game: %s\n"
+    fprintf(stderr, "[SWITCH] JSRF Encore %s\n[SWITCH] game: %s\n"
                     "[SWITCH] data: %s\n", JSRF_VERSION, game, base);
     /* Build stamp: version + build date + commit, so a submitted log
      * ties to a commit (tools/check_log.py matches this line against
@@ -1416,6 +1562,9 @@ int nv_switch_main(int argc, char **argv, int (*host)(void))
             JSRF_VERSION, JSRF_BUILD_DATE, JSRF_BUILD_COMMIT);
     /* The base addr2line offsets in a crash report are relative to. */
     fprintf(stderr, "[SWITCH] module base %p\n", (void *)module_base());
+    if (s_move_ran)
+        fprintf(stderr, "[SWITCH] moved %d item(s) from " SWITCH_OLD_BASE ", %d left there%s%s",
+                s_move_moved, s_move_kept, s_move_kept ? ":\n" : "\n", s_move_left);
     fprintf(stderr, "[SWITCH] options:%s\n", s_env_files ? s_env_seen
             : " none (no options.txt beside the .nro)");
 #ifdef JSRF_TP_EL0

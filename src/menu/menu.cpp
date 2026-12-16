@@ -409,7 +409,7 @@ extern "C" void menu_build(int just_opened)
         ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.84f, io.DisplaySize.y * 0.84f),
                                  ImGuiCond_Always);
         if (ImGui::Begin("##settings", NULL, flags)) {
-            ImGui::TextUnformatted("JSRF UNLEASHED");
+            ImGui::TextUnformatted("JSRF ENCORE");
             ImGui::SameLine();
             ImGui::TextDisabled("SETTINGS");
             ImGui::Separator();

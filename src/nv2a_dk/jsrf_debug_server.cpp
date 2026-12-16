@@ -28,7 +28,7 @@
 //   guest-memory read needs the crash handler's mapping-checked read
 //   shared out of the launcher first; and quitting or reloading cleanly
 //   wants the hbloader next-load path. Deploy today is the core's put:
-//   upload jsrf-unleashed.nro over the old one, then relaunch by hand.
+//   upload jsrf-encore.nro over the old one, then relaunch by hand.
 // A crash report is part of the run's log (the launcher writes [CRASH]
 // lines into it), so it is fetched with the core's get: Logs/last-run.log,
 // or Logs/previous-run.log after a restart.
@@ -198,7 +198,7 @@ debugsrv::Reply CmdReload(const debugsrv::Args &) {
     return debugsrv::err(
         "reload is not in this build: it needs the hbloader next-load path (put the new "
         "NRO, set the next load, shut down cleanly). put works today: upload "
-        "jsrf-unleashed.nro over the old one, then relaunch by hand");
+        "jsrf-encore.nro over the old one, then relaunch by hand");
 }
 
 // ---- the log pump ---------------------------------------------------------------------------

@@ -20,10 +20,8 @@ data is in this repository or in the downloads. This is an unofficial fan
 project, not affiliated with or endorsed by SEGA or Smilebit; see the
 [legal notice](#legal-notice).
 
-JSRF Encore is the port's new name; it was called JSRF Unleashed NX. The
-current release, v0.5.7, still uses the old name: it shows as JSRF Unleashed NX
-in the homebrew menu and installs to `sdmc:/switch/jsrf-unleashed/` as
-`jsrf-unleashed.nro`, which is what the steps below use.
+Up to v0.5.7 the port was called JSRF Unleashed NX. An older install moves
+itself over on the first launch, see [Coming from JSRF Unleashed NX](#coming-from-jsrf-unleashed-nx).
 
 ## Status
 
@@ -112,9 +110,10 @@ Only the health, cans, gauge and boost pieces are new.*
 Still being worked on or waiting on a clean hardware test:
 
 - **The Encore rename.** New name, icon and folder, with an automatic move
-  from the old folder on first launch. The build is verified, but the clean
-  end to end migration test is still owed, including loading an existing save
-  from the new folder.
+  from the old folder on first launch. The scripted end to end migration
+  test passed on real hardware, including the real folder move and exact
+  rollback. Loading an existing save from the new folder still needs a
+  hands on check.
 - **A clock floor.** Some boots start the GPU below stock speed and stay
   there. A fix that raises it back to stock, never above, corrected every
   affected boot in testing. The final registered test is still owed.
@@ -152,16 +151,16 @@ are still lightly tested.
 You need a Switch running Atmosphère with title takeover, and the
 standalone US *Jet Set Radio Future* disc.
 
-1. Download `jsrf-unleashed-<version>-switch.zip` from the
+1. Download `jsrf-encore-<version>-switch.zip` from the
    [latest release](https://github.com/Eladerino/jsrf-encore-nx/releases/latest).
 2. Extract it at the root of the SD card. It makes the folder
-   `sdmc:/switch/jsrf-unleashed/` with `jsrf-unleashed.nro`, `options.txt`,
+   `sdmc:/switch/jsrf-encore/` with `jsrf-encore.nro`, `options.txt`,
    `READ-ME-FIRST.txt`, the licence files and an empty `game/` folder.
 3. Put your game files in `game/`: either the extracted disc (`default.xbe`
    and `Media/`) or a single `.iso`. With an `.iso`, leave a few GB free on
    the card; the first launch takes a few minutes while it unpacks.
 4. Launch through title takeover: hold R while starting any installed game,
-   then pick JSRF Unleashed NX in the homebrew menu. Applet mode (the Album) does
+   then pick JSRF Encore in the homebrew menu. Applet mode (the Album) does
    not give homebrew enough memory, and the game says so on screen.
 
 Saves live in `save/` beside the `.nro`; copy that folder to
@@ -170,8 +169,26 @@ back them up.
 ### Updating
 
 Updating means replacing the NRO, unless a release changed other shipped
-files and its notes say so. Copy the new `jsrf-unleashed.nro` over the old
-one. Your settings, saves and `options.txt` stay as they are.
+files and its notes say so. Copy the new `jsrf-encore.nro` over the old one.
+Your settings, saves and `options.txt` stay as they are. Extracting the
+whole zip again also works, but it replaces `options.txt` with the release
+defaults, so keep a copy if you changed it.
+
+### Coming from JSRF Unleashed NX
+
+Up to v0.5.7 the folder was `sdmc:/switch/jsrf-unleashed/` and the file was
+`jsrf-unleashed.nro`. Extract the new release as above and launch
+`jsrf-encore.nro`. On that first launch it moves your saves, settings,
+`options.txt`, custom tracks and game files into `sdmc:/switch/jsrf-encore/`.
+
+- Nothing is overwritten. If the new folder already has a file of the same
+  name, the old one stays where it is.
+- Your own `options.txt` wins over the fresh one from the zip, which is kept
+  as `options-release-default.txt`.
+- `.nro` files are never moved. You can delete the old
+  `jsrf-unleashed.nro` once the new one runs.
+- The old folder gets a `MOVED-TO-JSRF-ENCORE.txt` note listing anything
+  that stayed behind. If a move is cut short, the next launch finishes it.
 
 ## Settings
 
@@ -188,7 +205,7 @@ choose to, it is at your own risk.
 Open an [issue](https://github.com/Eladerino/jsrf-encore-nx/issues) with the
 run's log attached. The log is off by default: set `log=1` in
 `options.txt`, play up to the problem, and attach
-`sdmc:/switch/jsrf-unleashed/Logs/last-run.log` (the run before it is kept as
+`sdmc:/switch/jsrf-encore/Logs/last-run.log` (the run before it is kept as
 `previous-run.log`).
 
 ## Building from source
@@ -196,7 +213,7 @@ run's log attached. The log is off by default: set `log=1` in
 [`tools/switch/build.sh`](tools/switch/build.sh) does the whole build on
 Linux or WSL2: it installs devkitPro if it is missing, recompiles your own
 disc image or extracted folder, checks that it is the standalone US build,
-builds the engine and lays out a folder ready for `sdmc:/switch/jsrf-unleashed/`.
+builds the engine and lays out a folder ready for `sdmc:/switch/jsrf-encore/`.
 The generated code, the game files and the built `.nro` stay on your
 machine and must never be added to this repository.
 
@@ -255,7 +272,7 @@ you own.
 | iPhone and iPad, iOS 15 or later (iPhone XS or newer recommended) | [JSRF-Unleashed-iOS.ipa](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-iOS.ipa) — less tested on iPads |
 | Windows 10 or 11, 64-bit | [JSRF-Unleashed-windows-x86_64.zip](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-windows-x86_64.zip) — tested under Wine |
 | Android 10 or later, 64-bit, Snapdragon 8 Gen 1 or newer | [JSRF-Unleashed-android-arm64.apk](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-android-arm64.apk) — tested in the Android emulator |
-| Nintendo Switch, Atmosphère (this fork) | [Latest Switch release](https://github.com/Eladerino/jsrf-encore-nx/releases/latest) — download the `jsrf-unleashed-<version>-switch.zip` file on that page: the `.nro`, the settings file and an empty `game/` folder; see [Install](#install) above |
+| Nintendo Switch, Atmosphère (this fork) | [Latest Switch release](https://github.com/Eladerino/jsrf-encore-nx/releases/latest) — download the `jsrf-encore-<version>-switch.zip` file on that page (`jsrf-unleashed-` up to v0.5.7): the `.nro`, the settings file and an empty `game/` folder; see [Install](#install) above |
 
 Every version is on the [Releases](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases) page; what changed is in the [changelog](CHANGELOG.md).
 
@@ -673,10 +690,10 @@ empty tables in their place.
 - [SMAA](https://github.com/iryoku/smaa), the anti-aliasing filter.
 - devkitPro and libnx, the homebrew toolchain and library the Switch build
   is made with.
-- The JSRF Encore banner is our own drawing, lettered in Sedgwick Ave
-  Display and Inter (both OFL), with its source in `docs/branding/`. The title lettering in the upstream banner
-  (`docs/images/banner.png`) is [Nise JSRF](https://www.dafont.com/nisejsrf.font),
-  a free font by Yoyo.
+- The JSRF Encore banner and `.nro` icon are our own drawings, lettered in
+  Sedgwick Ave Display and Inter (both OFL), with sources in
+  [`docs/branding/`](docs/branding/README.md). The title lettering in the upstream banner (`docs/images/banner.png`) is
+  [Nise JSRF](https://www.dafont.com/nisejsrf.font), a free font by Yoyo.
 - **Rossybergg**, whose [ReJet](https://github.com/Rossybergg/ReJet)
   Velocity HUD the new HUD here is heavily inspired by, and whose
   presentation work inspired the direction Encore is taking. Encore's
