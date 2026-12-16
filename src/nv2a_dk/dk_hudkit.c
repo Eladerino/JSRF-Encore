@@ -1076,18 +1076,23 @@ static void spray_fill(HkBuf *b, float x0, float x1, float ta, float tb, float b
     }
 }
 
-/* A tape reel: a white flange, a dark well and a cyan hub with three
- * spokes. */
-static void reel(HkBuf *b, float cx, float cy, float r, float u)
+/* A tape reel: a white flange with three slots, a dark well and a cyan hub
+ * with three spokes, turned ang radians (clockwise on screen). */
+static void reel(HkBuf *b, float cx, float cy, float r, float u, float ang)
 {
     int i;
     disc(b, cx, cy, r + 1.4f * u, r + 1.4f * u, C_INK, C_INK);
     disc(b, cx, cy, r, r, C_WHITE, C_WHITE);
+    for (i = 0; i < 3; i++) {
+        float a = -1.5707963f + 1.0471976f + 2.0943951f * i + ang;
+        stroke(b, cx + r * 0.66f * cosf(a), cy + r * 0.66f * sinf(a),
+               cx + r * 0.90f * cosf(a), cy + r * 0.90f * sinf(a), 1.5f * u, C_INK);
+    }
     disc(b, cx, cy, r * 0.62f, r * 0.62f, C_INK, C_INK);
     disc(b, cx, cy, r * 0.42f, r * 0.42f, C_CYAN_T, C_CYAN_B);
     for (i = 0; i < 3; i++) {
-        float a = 1.5707963f + 2.0943951f * i;
-        stroke(b, cx, cy, cx + r * 0.42f * cosf(a), cy - r * 0.42f * sinf(a), 0.9f * u, C_INK);
+        float a = -1.5707963f + 2.0943951f * i + ang;
+        stroke(b, cx, cy, cx + r * 0.42f * cosf(a), cy + r * 0.42f * sinf(a), 0.9f * u, C_INK);
     }
 }
 
@@ -1102,6 +1107,130 @@ static void rotate_since(HkBuf *b, int n0, float cx, float cy, float ang)
         b->v[i].x = cx + dx * c - dy * s;
         b->v[i].y = cy + dx * s + dy * c;
     }
+}
+
+/* A round rectangle as one fan of triangles that never overlap, for a
+ * see-through glow (round_rect's pieces overlap at the corners, which shows
+ * once they are faded). */
+static void glow_rect(HkBuf *b, float x0, float y0, float x1, float y1, float r, uint32_t c)
+{
+    const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const float ccx[4] = { x1 - r, x0 + r, x0 + r, x1 - r }, ccy[4] = { y1 - r, y1 - r, y0 + r, y0 + r };
+    float px = 0, py = 0;
+    int k, i, first = 1;
+    if (r * 2 > y1 - y0) r = (y1 - y0) / 2;
+    if (r * 2 > x1 - x0) r = (x1 - x0) / 2;
+    for (k = 0; k < 4; k++)
+        for (i = 0; i <= 6; i++) {
+            float a = 1.5707963f * (k + i / 6.0f);
+            float x = ccx[k] + r * cosf(a), y = ccy[k] + r * sinf(a);
+            if (!first)
+                tri(b, cx, cy, c, px, py, c, x, y, c);
+            first = 0;
+            px = x; py = y;
+        }
+    tri(b, cx, cy, c, px, py, c, ccx[0] + r, ccy[0], c);
+}
+
+/* Scale everything appended since n0 by k about (cx, cy). */
+static void scale_since(HkBuf *b, int n0, float cx, float cy, float k)
+{
+    int i;
+    for (i = n0; i < b->n; i++) {
+        b->v[i].x = cx + (b->v[i].x - cx) * k;
+        b->v[i].y = cy + (b->v[i].y - cy) * k;
+    }
+}
+
+/* Move everything appended since n0 by (dx, dy). */
+static void move_since(HkBuf *b, int n0, float dx, float dy)
+{
+    int i;
+    for (i = n0; i < b->n; i++) {
+        b->v[i].x += dx;
+        b->v[i].y += dy;
+    }
+}
+
+/* Fade everything appended since n0 to f of its own alpha. */
+static void fade_since(HkBuf *b, int n0, float f)
+{
+    int i;
+    if (f >= 1) return;
+    if (f < 0) f = 0;
+    for (i = n0; i < b->n; i++) {
+        unsigned a = b->v[i].col >> 24;
+        b->v[i].col = with_alpha(b->v[i].col, (unsigned)(a * f + 0.5f));
+    }
+}
+
+/* The motion's timings, in seconds. */
+#define DK_HEAL_S     0.35f    /* a heal sprays on over this */
+#define DK_HIT_S      0.30f    /* a hit's jolt dies away over this */
+#define DK_POP_S      0.32f    /* BOOST! pops in and settles */
+#define DK_FLASH_S    0.45f    /* a filled lamp's flash */
+#define DK_PULSE_HZ   1.6f     /* low health pulses this many times a second */
+#define DK_LONG_AGO   99.0f
+
+static float ease_out(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 1 - (1 - t) * (1 - t) * (1 - t); }
+
+/* Overshoots past 1 and settles back: the pop. */
+static float ease_back(float t)
+{
+    const float c = 2.2f;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    t -= 1;
+    return 1 + (c + 1) * t * t * t + c * t * t;
+}
+
+void hk_deck_step(HkDeckAnim *a, const HkState *s, float dt)
+{
+    const float hp = s->health < 0 ? 0 : s->health > 1 ? 1 : s->health;
+    const float sp = s->speed < 0 ? 0 : s->speed > 1 ? 1 : s->speed;
+    const int cans = s->cans < 0 ? 0 : s->cans;
+    const int ready = s->show_cans && cans >= 10;
+    int boosts = s->cans_cap > 0 ? (s->cans_cap + 9) / 10 : 3, lit, k;
+    if (dt < 0) dt = 0;
+    if (dt > 0.1f) dt = 0.1f;                 /* a pause or a hitch doesn't skip the motion */
+    if (boosts > 4) boosts = 4;
+    if (boosts < 1) boosts = 1;
+    lit = s->show_cans ? cans / 10 : 0;
+    if (lit > boosts) lit = boosts;
+    if (!a->primed) {
+        memset(a, 0, sizeof *a);
+        a->primed = 1;
+        a->last_health = a->shown_health = a->heal_from = hp;
+        a->heal_age = a->hit_age = a->boost_age = DK_LONG_AGO;
+        for (k = 0; k < 4; k++) a->lamp_age[k] = DK_LONG_AGO;
+        a->was_ready = ready;
+        a->lamps_lit = lit;
+        return;
+    }
+    a->clock += dt;
+    /* the reels idle slowly and run with speed, faster still on a boost */
+    a->reel += dt * (0.8f + 7.0f * sp + (s->boosting ? 4.0f : 0.0f));
+    if (a->reel > 62.831853f) a->reel -= 62.831853f;
+    a->heal_age += dt; a->hit_age += dt; a->boost_age += dt;
+    for (k = 0; k < 4; k++) a->lamp_age[k] += dt;
+    if (s->show_health) {
+        if (hp > a->last_health + 0.02f) {        /* a heal: spray from where the paint is drawn */
+            a->heal_from = a->shown_health;
+            a->heal_age = 0;
+        } else if (hp < a->last_health - 0.02f) { /* a hit: jolt, and the paint drops at once */
+            a->hit_size = a->last_health - hp;
+            a->hit_age = 0;
+            a->heal_age = DK_LONG_AGO;
+        }
+        a->last_health = hp;
+        a->shown_health = a->heal_age < DK_HEAL_S
+            ? a->heal_from + (hp - a->heal_from) * ease_out(a->heal_age / DK_HEAL_S) : hp;
+    }
+    if (ready && !a->was_ready)
+        a->boost_age = 0;
+    a->was_ready = ready;
+    for (k = a->lamps_lit; k < lit; k++)
+        a->lamp_age[k] = 0;
+    a->lamps_lit = lit;
 }
 
 /* BOOST! tagged at (x, y) top left, size tall: a cyan shadow, an ink
@@ -1149,6 +1278,7 @@ static void deck_cluster(HkBuf *b, const HkState *s, float w, float u)
 {
     const float R = w - EDGE * u, T = 9 * u, PW = 220 * u, PH = 73 * u, L = R - PW;
     const int cans = s->cans < 0 ? 0 : s->cans, ready = s->show_cans && cans >= 10;
+    const HkDeckAnim *an = s->anim;
     float x, i;
     /* the plate: shadow, keyline, body and four screws */
     round_rect(b, L - 1.6f * u + 3 * u, T - 1.6f * u + 3 * u, R + 1.6f * u + 3 * u, T + PH + 1.6f * u + 3 * u, 9.6f * u, C_SHADOW);
@@ -1178,17 +1308,50 @@ static void deck_cluster(HkBuf *b, const HkState *s, float w, float u)
         const float hx0 = L + 33 * u, hx1 = R - 33 * u, hy0 = cy - 5.3f * u, hy1 = cy + 5.3f * u;
         round_rect(b, L + 9.6f * u, wy0 - 0.9f * u, R - 9.6f * u, wy1 + 0.9f * u, 10.9f * u, C_RIM);
         round_rect(b, L + 10.5f * u, wy0, R - 10.5f * u, wy1, 10 * u, C_WINDOW);
-        reel(b, L + 20.5f * u, cy, rr, u);
-        reel(b, R - 20.5f * u, cy, rr, u);
+        reel(b, L + 20.5f * u, cy, rr, u, an ? an->reel : 0);
+        reel(b, R - 20.5f * u, cy, rr, u, an ? an->reel : 0);
         spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx1, u, 5, C_PRIMER, C_PRIMER, 0);
         if (s->show_health) {
-            float hp = s->health < 0 ? 0 : s->health > 1 ? 1 : s->health;
-            float tr = s->health_trail > hp ? (s->health_trail > 1 ? 1 : s->health_trail) : hp;
-            int low = hp < 0.25f;
+            float real = s->health < 0 ? 0 : s->health > 1 ? 1 : s->health;
+            float hp = an && an->shown_health < real ? an->shown_health : real;
+            /* white only for health lost, never ahead of a heal spraying on */
+            float tr = s->health_trail > real ? (s->health_trail > 1 ? 1 : s->health_trail) : hp;
+            int low = real < 0.25f;
+            uint32_t ct = low ? C_RED_T : C_YEL_T, cb = low ? C_RED_B : C_YEL_B;
+            if (low && an) {
+                /* low health: the paint pulses, brighter and back, with a
+                 * red glow round the tape window */
+                float p = 0.5f - 0.5f * cosf(an->clock * DK_PULSE_HZ * 6.2831853f);
+                ct = mix(C_RED_T, RGBA(255, 214, 200, 255), p * 0.55f);
+                cb = mix(C_RED_B, RGBA(255, 70, 60, 255), p * 0.6f);
+                {
+                    const int n0 = b->n;
+                    glow_rect(b, L + 6.5f * u, wy0 - 4 * u, R - 6.5f * u, wy1 + 4 * u, 13 * u, RGBA(255, 40, 40, 255));
+                    fade_since(b, n0, 0.10f + 0.22f * p);
+                    /* the glow goes under the window: redraw the rim and
+                     * window over it, then the reels and primer again */
+                    round_rect(b, L + 9.6f * u, wy0 - 0.9f * u, R - 9.6f * u, wy1 + 0.9f * u, 10.9f * u, C_RIM);
+                    round_rect(b, L + 10.5f * u, wy0, R - 10.5f * u, wy1, 10 * u, C_WINDOW);
+                    reel(b, L + 20.5f * u, cy, rr, u, an->reel);
+                    reel(b, R - 20.5f * u, cy, rr, u, an->reel);
+                    spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx1, u, 5, C_PRIMER, C_PRIMER, 0);
+                }
+            }
             if (tr > hp)
                 spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx0 + (hx1 - hx0) * tr, u, 8, C_WHITE, C_WHITE, 0);
-            spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx0 + (hx1 - hx0) * hp, u, 9,
-                       low ? C_RED_T : C_YEL_T, low ? C_RED_B : C_YEL_B, 1);
+            spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx0 + (hx1 - hx0) * hp, u, 9, ct, cb, 1);
+            if (an && an->heal_age < DK_HEAL_S + 0.25f) {
+                /* a heal: a burst of mist off the can's tip, thinning out */
+                const float tip = hx0 + (hx1 - hx0) * hp, f = an->heal_age / (DK_HEAL_S + 0.25f);
+                const int n0 = b->n;
+                int k;
+                for (k = 0; k < 22; k++) {
+                    float ang = 6.2831853f * hrand(k, 41), d = (1.5f + 8.5f * hrand(k, 43)) * u * (0.35f + f);
+                    dot(b, tip + 2.5f * u + cosf(ang) * d * 1.4f, cy + sinf(ang) * d * 0.75f,
+                        (0.6f + 0.9f * hrand(k, 47)) * u, with_alpha(k & 1 ? C_WHITE : ct, 230));
+                }
+                fade_since(b, n0, 1 - f);
+            }
         }
     }
     if (!s->show_cans)
@@ -1231,13 +1394,31 @@ static void deck_cluster(HkBuf *b, const HkState *s, float w, float u)
             round_rect(b, lx, ly, lx + lw, ly + lh, 2.6f * u, C_LAMP);
             if (fill >= 1)
                 rect(b, lx + 1.3f * u, ly + 1.3f * u, lx + lw - 1.3f * u, ly + lh - 1.3f * u, C_YEL_T, C_YEL_B);
-            else if (fill > 0)
+            if (fill >= 1 && an && k < 4 && an->lamp_age[k] < DK_FLASH_S) {
+                /* just filled: a white flash on the lamp and a ring of light
+                 * that spreads and fades */
+                const float f = an->lamp_age[k] / DK_FLASH_S, g = (2 + 7 * ease_out(f)) * u;
+                int n0 = b->n;
+                glow_rect(b, lx - g, ly - g, lx + lw + g, ly + lh + g, 4 * u + g, RGBA(255, 236, 130, 255));
+                fade_since(b, n0, 0.45f * (1 - f));
+                n0 = b->n;
+                rect(b, lx + 1.3f * u, ly + 1.3f * u, lx + lw - 1.3f * u, ly + lh - 1.3f * u, C_WHITE, C_WHITE);
+                fade_since(b, n0, 1 - ease_out(f));
+            } else if (fill > 0 && fill < 1)
                 rect(b, lx + 1.3f * u, ly + 1.3f * u, lx + 1.3f * u + (lw - 2.6f * u) * fill, ly + lh - 1.3f * u, C_OCHRE, C_OCHRE);
         }
     }
     (void)i;
-    if (ready)
+    if (ready) {
+        const int n0 = b->n;
         boost_tag(b, R - 62 * u, T + 9 * u, 13 * u, u);
+        if (an && an->boost_age < DK_POP_S) {
+            /* BOOST! pops: in from small, past full size, then settles */
+            const float f = an->boost_age / DK_POP_S;
+            scale_since(b, n0, R - 62 * u + text_width("BOOST!", 13 * u) / 2, T + 15.5f * u, 0.3f + 0.7f * ease_back(f));
+            fade_since(b, n0, f < 0.25f ? f / 0.25f : 1);
+        }
+    }
 }
 
 /* Speed, bottom right: a band of sprayed paint that widens to the right,
@@ -1271,7 +1452,18 @@ int hk_draw_deck(HkBuf *b, const HkState *s, float w, float h)
     if (s->show_race)        race_block(b, s, u);
     else if (s->show_score)  score_block(b, s, u);
     if (s->show_timer)  timer_block(b, s, w, u);
-    if (s->show_health || s->show_cans) deck_cluster(b, s, w, u);
+    if (s->show_health || s->show_cans) {
+        const HkDeckAnim *an = s->anim;
+        const int n1 = b->n;
+        deck_cluster(b, s, w, u);
+        if (an && an->hit_age < DK_HIT_S) {
+            /* a hit jolts the whole deck, harder for a bigger hit, dying
+             * away */
+            const float f = an->hit_age / DK_HIT_S, d = (1 - f) * (1 - f);
+            const float amp = (2.5f + 9 * (an->hit_size > 0.5f ? 0.5f : an->hit_size)) * u;
+            move_since(b, n1, amp * d * sinf(an->hit_age * 70.0f), amp * 0.35f * d * sinf(an->hit_age * 53.0f + 1.3f));
+        }
+    }
     if (s->show_area && s->area[0]) area_block(b, s, h, u);
     if (s->show_tags)   tags_block(b, s, h, u);
     if (s->show_speed)  deck_speed(b, s, w, h, u);

@@ -14,7 +14,16 @@
  * and deck-<scene> draw the same scenes in the Refined and Deck styles; the
  * Deck scenes name a made-up rider (a long name in boost, to test the
  * label's fit, and none in wired, to show the SIDE B fallback).
- * Writes a binary PPM; any image tool turns it into a PNG. */
+ * Writes a binary PPM; any image tool turns it into a PNG.
+ *
+ *   ./hud_mockup frame%03d.ppm deck-clip [width height]
+ *
+ * deck-clip writes nine seconds of the Deck style at 30 frames a second,
+ * one PPM a frame, through a made-up run that shows each of its motions:
+ * the reels turning with speed, a hit's jolt, a lamp flashing as it fills
+ * and BOOST! popping in, a heal spraying on, a boost, then a big hit and
+ * the low health pulse. ffmpeg -framerate 30 -i frame%03d.ppm makes it a
+ * clip. */
 #include "dk_hudkit.h"
 
 #include <math.h>
@@ -161,16 +170,100 @@ static void state_for(HkState *s, const char *scene)
     }
 }
 
+/* The made-up run for deck-clip, second by second. */
+static void clip_state(HkState *s, float t)
+{
+    state_for(s, "wired");
+    strcpy(s->rider, "NOVA");
+    s->cans_cap = 30;
+    s->speed = t < 1.5f ? 0.25f + 0.4f * t / 1.5f : 0.65f;
+    s->health = 0.72f;
+    s->cans = 6;
+    if (t >= 1.5f) s->health = 0.48f;                 /* a hit */
+    if (t >= 2.5f) s->cans = 10;                      /* the first lamp fills: BOOST! */
+    if (t >= 3.0f) s->cans = 14;
+    if (t >= 3.6f) s->cans = 20;                      /* the second lamp */
+    if (t >= 4.6f) s->health = 0.88f;                 /* a heal */
+    if (t >= 5.6f && t < 7.2f) {                      /* a boost runs */
+        s->boosting = 1;
+        s->speed = 1.0f;
+        s->cans = 10;
+    } else if (t >= 7.2f) {
+        s->cans = 10;
+        s->speed = 0.55f;
+    }
+    if (t >= 6.6f) s->health = 0.17f;                 /* a big hit: low health */
+}
+
+static void write_ppm(const char *path);
+
+static int deck_clip(const char *pattern)
+{
+    static HkVert verts[HK_MAX_VERTS];
+    HkDeckAnim an;
+    float trail = 1.0f, hold = 0;
+    const float dt = 1.0f / 30;
+    int f, worst = 0;
+    memset(&an, 0, sizeof an);
+    for (f = 0; f < 270; f++) {
+        HkBuf b = { verts, 0, HK_MAX_VERTS, 0 };
+        HkState s;
+        char path[512];
+        int i;
+        clip_state(&s, f * dt);
+        /* the overlay's health trail, as in game */
+        if (s.health >= trail) {
+            trail = s.health;
+            hold = 0.35f;
+        } else if ((hold -= dt) < 0) {
+            trail -= dt / 0.6f;
+            if (trail < s.health) trail = s.health;
+        }
+        s.health_trail = trail;
+        hk_deck_step(&an, &s, dt);
+        s.anim = &an;
+        backdrop(0);
+        hk_draw_deck(&b, &s, (float)W, (float)H);
+        for (i = 0; i + 2 < b.n; i += 3)
+            raster(&b.v[i]);
+        if (b.dropped > worst) worst = b.dropped;
+        snprintf(path, sizeof path, pattern, f);
+        write_ppm(path);
+    }
+    fprintf(stderr, "270 frames, %d dropped at worst\n", worst);
+    return 0;
+}
+
+static void write_ppm(const char *path)
+{
+    FILE *f = fopen(path, "wb");
+    int x, y;
+    if (!f)
+        return;
+    fprintf(f, "P6\n%d %d\n255\n", W, H);
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) {
+            unsigned acc[3] = { 0, 0, 0 };
+            int sx, sy, c;
+            for (sy = 0; sy < SS; sy++)
+                for (sx = 0; sx < SS; sx++)
+                    for (c = 0; c < 3; c++)
+                        acc[c] += img[((size_t)(y * SS + sy) * W * SS + x * SS + sx) * 3 + c];
+            for (c = 0; c < 3; c++)
+                fputc((int)(acc[c] / (SS * SS)), f);
+        }
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     static HkVert verts[8 * HK_MAX_VERTS];     /* the specimen sheet is big */
     HkBuf b = { verts, 0, HK_MAX_VERTS, 0 };
     HkState s;
     const char *scene = argc > 2 ? argv[2] : "play";
-    FILE *f;
-    int i, x, y;
+    int i;
     if (argc < 2) {
-        fprintf(stderr, "usage: %s out.ppm [play|boost|race|wired|specimen|refined[-boost|-race|-wired]|deck[-boost|-race|-wired]] [width height]\n", argv[0]);
+        fprintf(stderr, "usage: %s out.ppm [play|boost|race|wired|specimen|refined[-boost|-race|-wired]|deck[-boost|-race|-wired]|deck-clip] [width height]\n", argv[0]);
         return 2;
     }
     if (getenv("HUD_MOCKUP_SS")) {
@@ -182,6 +275,11 @@ int main(int argc, char **argv)
     img = (uint8_t *)malloc((size_t)W * SS * H * SS * 3);
     if (!img)
         return 1;
+    if (!strcmp(scene, "deck-clip")) {
+        int r = deck_clip(argv[1]);
+        free(img);
+        return r;
+    }
     if (!strcmp(scene, "specimen")) {
         b.cap = 8 * HK_MAX_VERTS;
         backdrop(1);
@@ -207,22 +305,7 @@ int main(int argc, char **argv)
         raster(&b.v[i]);
     fprintf(stderr, "%d triangles, %d dropped\n", b.n / 3, b.dropped);
 
-    f = fopen(argv[1], "wb");
-    if (!f)
-        return 1;
-    fprintf(f, "P6\n%d %d\n255\n", W, H);
-    for (y = 0; y < H; y++)
-        for (x = 0; x < W; x++) {
-            unsigned acc[3] = { 0, 0, 0 };
-            int sx, sy, c;
-            for (sy = 0; sy < SS; sy++)
-                for (sx = 0; sx < SS; sx++)
-                    for (c = 0; c < 3; c++)
-                        acc[c] += img[((size_t)(y * SS + sy) * W * SS + x * SS + sx) * 3 + c];
-            for (c = 0; c < 3; c++)
-                fputc((int)(acc[c] / (SS * SS)), f);
-        }
-    fclose(f);
+    write_ppm(argv[1]);
     free(img);
     return 0;
 }

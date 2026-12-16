@@ -2504,6 +2504,13 @@ static void hud_style_draw(int fb_w, int fb_h, float dt)
     s.group = ',';
     if (style == 3 && xbox_hud_rider)
         xbox_hud_rider(s.rider, sizeof s.rider);     /* "" until options name it: SIDE B */
+    if (style == 3) {
+        /* the Deck's motion (reels, heal spray, hit jolt, lamp flash,
+         * BOOST! pop, low health pulse) carries over between frames */
+        static HkDeckAnim deck_anim;
+        hk_deck_step(&deck_anim, &s, dt);
+        s.anim = &deck_anim;
+    }
     if (style == 1)      hk_draw_refined(&b, &s, float(fb_w), float(fb_h));
     else if (style == 3) hk_draw_deck(&b, &s, float(fb_w), float(fb_h));
     else                 hk_draw(&b, &s, float(fb_w), float(fb_h));

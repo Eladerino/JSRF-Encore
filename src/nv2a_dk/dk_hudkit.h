@@ -34,6 +34,22 @@ typedef struct { HkVert *v; int n, cap, dropped; } HkBuf;
 
 /* What to draw. Each show_ flag means "the game would show its own piece
  * now"; a piece with its flag off is not drawn at all. */
+/* The Deck style's motion, kept between frames by whoever draws it (the
+ * overlay in game, the mockup's clips). hk_deck_step moves it on by dt from
+ * what the HUD shows now; a NULL HkState.anim draws the Deck still. */
+typedef struct {
+    int   primed;
+    float clock;            /* seconds since the first step */
+    float reel;             /* the reels' turn, radians */
+    float last_health;      /* health at the last step */
+    float shown_health;     /* health as drawn: eases up after a heal */
+    float heal_from, heal_age;
+    float hit_age, hit_size;
+    float boost_age;        /* since BOOST! was tagged */
+    float lamp_age[4];      /* since each lamp filled */
+    int   was_ready, lamps_lit;
+} HkDeckAnim;
+
 typedef struct {
     int   show_health;
     float health;           /* 0..1 of this character's maximum */
@@ -59,6 +75,7 @@ typedef struct {
     int   soul_no;
     char  group;            /* thousands separator: ',' '.' or ' ' */
     char  rider[24];        /* the active rider's name for the Deck style's label; empty shows SIDE B */
+    const HkDeckAnim *anim; /* the Deck style's motion; NULL draws it still */
 } HkState;
 
 /* Lay the HUD out for a w x h frame and append it to b. Pieces sit at the
@@ -78,6 +95,12 @@ int hk_draw_refined(HkBuf *b, const HkState *s, float w, float h);
  * a band of sprayed paint bottom right. Score, timer, area, tags and soul
  * are Remade's pieces. */
 int hk_draw_deck(HkBuf *b, const HkState *s, float w, float h);
+
+/* Move the Deck's motion on by dt seconds from what s shows now: the reels
+ * turn with speed, a heal sprays on, a hit jolts the deck, a filled lamp
+ * flashes and BOOST! pops in. Call once a frame before hk_draw_deck, with
+ * s->anim pointing at a. */
+void hk_deck_step(HkDeckAnim *a, const HkState *s, float dt);
 
 /* A sheet of the kit's lettering and icons at large size, for judging the
  * shapes (the host mockup only; nothing in game calls it). */
