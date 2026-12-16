@@ -1044,6 +1044,11 @@ static void dot(HkBuf *b, float x, float y, float r, uint32_t c)
 static void spray_fill(HkBuf *b, float x0, float x1, float ta, float tb, float bot, float xe,
                        float u, int seed, uint32_t ct, uint32_t cb, int mist)
 {
+    /* Every edge point and mist dot is pinned to its own place along the
+     * band's full length x0..x1, never to where the paint ends, so as a bar
+     * grows or shrinks the paint is uncovered or covered in place and
+     * nothing slides. The end between two edge points is the straight line
+     * between them. */
     const float step = 3.0f * u, amp = 0.7f * u;
     float px = x0, pt = 0, pb = 0;
     int i, n;
@@ -1051,25 +1056,34 @@ static void spray_fill(HkBuf *b, float x0, float x1, float ta, float tb, float b
         return;
     n = (int)ceilf((xe - x0) / step);
     for (i = 0; i <= n; i++) {
+        const int k = i == n ? i - 1 : i;
+        const float g = i == n ? (xe - (x0 + k * step)) / step : 0;
         float x = i == n ? xe : x0 + i * step;
         float f = (x - x0) / (x1 - x0);
-        float t = ta + (tb - ta) * f + (hrand(i, seed) - 0.5f) * 2 * amp;
-        float bt = bot + (hrand(i, seed + 7) - 0.5f) * 2 * amp;
+        float jt = (hrand(k, seed) - 0.5f) * (1 - g) + (hrand(k + 1, seed) - 0.5f) * g;
+        float jb = (hrand(k, seed + 7) - 0.5f) * (1 - g) + (hrand(k + 1, seed + 7) - 0.5f) * g;
+        float t = ta + (tb - ta) * f + jt * 2 * amp;
+        float bt = bot + jb * 2 * amp;
         if (i) {
             float q[8] = { px, pt, x, t, x, bt, px, pb };
             quad(b, q, ct, cb);
         }
         px = x; pt = t; pb = bt;
     }
-    /* the tip: a point that leans forward, the way a can's pass trails off */
-    tri(b, px, pt, ct, px + (1.5f + 2.0f * hrand(n, seed + 3)) * u, (pt + pb) / 2, mix(ct, cb, 0.5f), px, pb, cb);
+    /* the tip: a point that leans forward, the way a can's pass trails off;
+     * its lean is the band's own, so it doesn't flicker as the end moves */
+    tri(b, px, pt, ct, px + (1.5f + 2.0f * hrand(0, seed + 3)) * u, (pt + pb) / 2, mix(ct, cb, 0.5f), px, pb, cb);
     if (mist) {
-        int dots = (int)((xe - x0) / u * 0.35f);
+        /* the dots for the full band, each at its own fixed place; only
+         * those over the paint drawn so far show */
+        int dots = (int)((x1 - x0) / u * 0.35f);
         for (i = 0; i < dots; i++) {
-            float x = x0 + (xe - x0) * hrand(i, seed + 11);
+            float x = x0 + (x1 - x0) * hrand(i, seed + 11);
             float f = (x - x0) / (x1 - x0), top = ta + (tb - ta) * f;
             int above = hrand(i, seed + 13) < 0.5f;
             float d = (0.6f + 2.4f * hrand(i, seed + 17)) * u;
+            if (x > xe)
+                continue;
             dot(b, x, above ? top - d : bot + d, (0.35f + 0.45f * hrand(i, seed + 19)) * u,
                 with_alpha(above ? ct : cb, 150));
         }
@@ -1078,21 +1092,33 @@ static void spray_fill(HkBuf *b, float x0, float x1, float ta, float tb, float b
 
 /* A tape reel: a white flange with three slots, a dark well and a cyan hub
  * with three spokes, turned ang radians (clockwise on screen). */
-static void reel(HkBuf *b, float cx, float cy, float r, float u, float ang)
+static void fade_since(HkBuf *b, int n0, float f);
+static void reel(HkBuf *b, float cx, float cy, float r, float u, float ang, int blur)
 {
-    int i;
+    /* blur: spinning too fast to see, so the slots and spokes smear into
+     * faint copies round the turn */
+    const int copies = blur ? 5 : 1;
+    int i, c;
     disc(b, cx, cy, r + 1.4f * u, r + 1.4f * u, C_INK, C_INK);
     disc(b, cx, cy, r, r, C_WHITE, C_WHITE);
-    for (i = 0; i < 3; i++) {
-        float a = -1.5707963f + 1.0471976f + 2.0943951f * i + ang;
-        stroke(b, cx + r * 0.66f * cosf(a), cy + r * 0.66f * sinf(a),
-               cx + r * 0.90f * cosf(a), cy + r * 0.90f * sinf(a), 1.5f * u, C_INK);
+    for (c = 0; c < copies; c++) {
+        const int n0 = b->n;
+        for (i = 0; i < 3; i++) {
+            float a = -1.5707963f + 1.0471976f + 2.0943951f * i + ang - c * 0.22f;
+            stroke(b, cx + r * 0.66f * cosf(a), cy + r * 0.66f * sinf(a),
+                   cx + r * 0.90f * cosf(a), cy + r * 0.90f * sinf(a), 1.5f * u, C_INK);
+        }
+        if (blur) fade_since(b, n0, 0.45f - 0.07f * c);
     }
     disc(b, cx, cy, r * 0.62f, r * 0.62f, C_INK, C_INK);
-    disc(b, cx, cy, r * 0.42f, r * 0.42f, C_CYAN_T, C_CYAN_B);
-    for (i = 0; i < 3; i++) {
-        float a = -1.5707963f + 2.0943951f * i + ang;
-        stroke(b, cx, cy, cx + r * 0.42f * cosf(a), cy + r * 0.42f * sinf(a), 0.9f * u, C_INK);
+    disc(b, cx, cy, r * 0.42f, r * 0.42f, blur ? C_PINK_T : C_CYAN_T, blur ? C_PINK_B : C_CYAN_B);
+    for (c = 0; c < copies; c++) {
+        const int n0 = b->n;
+        for (i = 0; i < 3; i++) {
+            float a = -1.5707963f + 2.0943951f * i + ang - c * 0.22f;
+            stroke(b, cx, cy, cx + r * 0.42f * cosf(a), cy + r * 0.42f * sinf(a), 0.9f * u, C_INK);
+        }
+        if (blur) fade_since(b, n0, 0.5f - 0.08f * c);
     }
 }
 
@@ -1162,6 +1188,47 @@ static void fade_since(HkBuf *b, int n0, float f)
         unsigned a = b->v[i].col >> 24;
         b->v[i].col = with_alpha(b->v[i].col, (unsigned)(a * f + 0.5f));
     }
+}
+
+/* Recolour everything appended since n0 along x0..x1 with col(f), f the
+ * vertex's place 0..1 along it, darker toward the bottom (below ymid), the
+ * way the kit's top and bottom colours shade a band. Alpha is kept. */
+static void recolour_since(HkBuf *b, int n0, float x0, float x1, float ytop, float ybot,
+                           uint32_t (*col)(float f, void *ctx), void *ctx)
+{
+    int i;
+    for (i = n0; i < b->n; i++) {
+        float f = (b->v[i].x - x0) / (x1 - x0), d = (b->v[i].y - ytop) / (ybot - ytop);
+        uint32_t c;
+        unsigned a = b->v[i].col >> 24;
+        if (f < 0) f = 0;
+        if (f > 1) f = 1;
+        if (d < 0) d = 0;
+        if (d > 1) d = 1;
+        c = col(f, ctx);
+        c = mix(c, mix(c, C_INK, 0.42f), d);
+        b->v[i].col = with_alpha(c, a);
+    }
+}
+
+/* Speed's colour: cyan, through green, to yellow at the top. */
+static uint32_t ramp_col(float f, void *ctx)
+{
+    (void)ctx;
+    if (f < 0.5f) return mix(RGBA(90, 220, 255, 255), RGBA(110, 240, 120, 255), f / 0.5f);
+    return mix(RGBA(110, 240, 120, 255), RGBA(255, 228, 60, 255), (f - 0.5f) / 0.5f);
+}
+
+/* A boost's colour: pink, going white-hot over the last stretch to the
+ * tip (ctx: the tip's place, and a flicker 0..1). */
+static uint32_t hot_col(float f, void *ctx)
+{
+    const float *k = (const float *)ctx, tip = k[0], fl = k[1];
+    float g = (f - (tip - 0.28f)) / 0.28f;
+    if (g < 0) g = 0;
+    if (g > 1) g = 1;
+    g = g * g;
+    return mix(RGBA(255, 80, 170, 255), mix(RGBA(255, 190, 120, 255), RGBA(255, 255, 236, 255), fl), g);
 }
 
 /* The motion's timings, in seconds. */
@@ -1279,7 +1346,19 @@ static void deck_cluster(HkBuf *b, const HkState *s, float w, float u)
     const float R = w - EDGE * u, T = 9 * u, PW = 220 * u, PH = 73 * u, L = R - PW;
     const int cans = s->cans < 0 ? 0 : s->cans, ready = s->show_cans && cans >= 10;
     const HkDeckAnim *an = s->anim;
+    const int blur = s->boosting && (s->deck_fx & HK_FX_GLOW);
     float x, i;
+    if (blur) {
+        /* boosting: a pink glow round the deck, breathing */
+        const float p = 0.5f + 0.5f * sinf((an ? an->clock : 0) * 9.0f);
+        int k;
+        for (k = 0; k < 3; k++) {
+            const float g = (3 + 4 * k + 2 * p) * u;
+            const int n0 = b->n;
+            glow_rect(b, L - g, T - g, R + g, T + PH + g, 9.6f * u + g, RGBA(255, 60, 170, 255));
+            fade_since(b, n0, (0.30f - 0.08f * k) * (0.7f + 0.3f * p));
+        }
+    }
     /* the plate: shadow, keyline, body and four screws */
     round_rect(b, L - 1.6f * u + 3 * u, T - 1.6f * u + 3 * u, R + 1.6f * u + 3 * u, T + PH + 1.6f * u + 3 * u, 9.6f * u, C_SHADOW);
     round_rect(b, L - 1.6f * u, T - 1.6f * u, R + 1.6f * u, T + PH + 1.6f * u, 9.6f * u, C_INK);
@@ -1308,8 +1387,8 @@ static void deck_cluster(HkBuf *b, const HkState *s, float w, float u)
         const float hx0 = L + 33 * u, hx1 = R - 33 * u, hy0 = cy - 5.3f * u, hy1 = cy + 5.3f * u;
         round_rect(b, L + 9.6f * u, wy0 - 0.9f * u, R - 9.6f * u, wy1 + 0.9f * u, 10.9f * u, C_RIM);
         round_rect(b, L + 10.5f * u, wy0, R - 10.5f * u, wy1, 10 * u, C_WINDOW);
-        reel(b, L + 20.5f * u, cy, rr, u, an ? an->reel : 0);
-        reel(b, R - 20.5f * u, cy, rr, u, an ? an->reel : 0);
+        reel(b, L + 20.5f * u, cy, rr, u, an ? an->reel : 0, blur);
+        reel(b, R - 20.5f * u, cy, rr, u, an ? an->reel : 0, blur);
         spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx1, u, 5, C_PRIMER, C_PRIMER, 0);
         if (s->show_health) {
             float real = s->health < 0 ? 0 : s->health > 1 ? 1 : s->health;
@@ -1332,8 +1411,8 @@ static void deck_cluster(HkBuf *b, const HkState *s, float w, float u)
                      * window over it, then the reels and primer again */
                     round_rect(b, L + 9.6f * u, wy0 - 0.9f * u, R - 9.6f * u, wy1 + 0.9f * u, 10.9f * u, C_RIM);
                     round_rect(b, L + 10.5f * u, wy0, R - 10.5f * u, wy1, 10 * u, C_WINDOW);
-                    reel(b, L + 20.5f * u, cy, rr, u, an->reel);
-                    reel(b, R - 20.5f * u, cy, rr, u, an->reel);
+                    reel(b, L + 20.5f * u, cy, rr, u, an->reel, blur);
+                    reel(b, R - 20.5f * u, cy, rr, u, an->reel, blur);
                     spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx1, u, 5, C_PRIMER, C_PRIMER, 0);
                 }
             }
@@ -1434,13 +1513,51 @@ static void deck_speed(HkBuf *b, const HkState *s, float w, float h, float u)
     quad(b, sh, C_SHADOW, C_SHADOW);
     quad(b, p, RGBA(14, 14, 20, 235), RGBA(14, 14, 20, 235));
     spray_fill(b, x0 + 0.6f * u, x1 - 0.6f * u, ta + 0.6f * u, tb + 0.6f * u, bot - 0.6f * u, x1 - 0.6f * u, u, 21, C_PRIMER, C_PRIMER, 0);
-    spray_fill(b, x0, x1, ta, tb, bot, xe, u, 3, s->boosting ? C_PINK_T : C_CYAN_T, s->boosting ? C_PINK_B : C_CYAN_B, 1);
-    if (s->boosting) {
-        int i;
-        for (i = 0; i < 3; i++) {
-            float ly = tb + 3 * u + i * 4.6f * u, lx = xe + 5 * u + i * 4.6f * u;
-            if (lx + 12 * u > w - 4 * u) lx = w - 16 * u;
-            stroke(b, lx, ly, lx + 12 * u, ly, 1.5f * u, C_PINK_T);
+    {
+        const int n0 = b->n;
+        const HkDeckAnim *an = s->anim;
+        const float clock = an ? an->clock : 0;
+        spray_fill(b, x0, x1, ta, tb, bot, xe, u, 3, s->boosting ? C_PINK_T : C_CYAN_T, s->boosting ? C_PINK_B : C_CYAN_B, 1);
+        if (s->boosting && (s->deck_fx & HK_FX_HOTTIP)) {
+            float k[2];
+            k[0] = sp;
+            k[1] = 0.5f + 0.5f * sinf(clock * 37.0f) * sinf(clock * 23.0f + 0.7f);
+            recolour_since(b, n0, x0, x1, tb, bot, hot_col, k);
+            /* sparks off the tip, flickering */
+            {
+                int i;
+                for (i = 0; i < 6; i++) {
+                    float r = hrand(i + (int)(clock * 24) * 7, 61);
+                    float sx = xe + (1 + 6 * r) * u, sy = bot - full * sp * (0.15f + 0.7f * hrand(i + (int)(clock * 24) * 7, 67));
+                    dot(b, sx, sy, (0.5f + 0.8f * r) * u, RGBA(255, 250, 220, 230));
+                }
+            }
+        } else if (!s->boosting && (s->deck_fx & HK_FX_RAMP)) {
+            recolour_since(b, n0, x0, x1, tb, bot, ramp_col, 0);
+        }
+        if (s->boosting && (s->deck_fx & HK_FX_STREAKS)) {
+            /* flecks of paint spattered off the tip: each flies up and
+             * back in a short arc, falls a little and fades, then a new
+             * one leaves the tip */
+            int i;
+            for (i = 0; i < 12; i++) {
+                const float life = 0.45f + 0.35f * hrand(i, 71);
+                float ph = clock / life + hrand(i, 73), f = ph - floorf(ph);
+                const int gen = (int)floorf(ph);                 /* a new path each time round */
+                const float ang = 1.75f + 1.0f * hrand(i + gen * 13, 79);  /* up and back */
+                const float spd = (28 + 36 * hrand(i + gen * 13, 83)) * u;
+                const float r = (1.1f + 2.0f * hrand(i + gen * 13, 89)) * u * (1 - 0.4f * f);
+                const float fx = xe + 1.5f * u + cosf(ang) * spd * f - 30 * u * f;
+                const float fy = bot - full * sp * 0.8f - sinf(ang) * spd * f + 20 * u * f * f;
+                const uint32_t fc = hrand(i, 97) < 0.35f ? RGBA(255, 228, 244, 255) : C_PINK_T;
+                const int m0 = b->n;
+                if (fx < x0) continue;
+                dot(b, fx + 0.5f * u, fy + 0.5f * u, r + 0.6f * u, C_INK);   /* a dark edge so it reads off the band */
+                dot(b, fx, fy, r, fc);
+                if (r > 1.4f * u)                                  /* a bigger fleck sheds a speck */
+                    dot(b, fx + 1.6f * r, fy + 0.6f * r, 0.35f * r, fc);
+                fade_since(b, m0, f < 0.15f ? 1 : 1 - (f - 0.15f) / 0.85f);
+            }
         }
     }
 }

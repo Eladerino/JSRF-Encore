@@ -2510,6 +2510,9 @@ static void hud_style_draw(int fb_w, int fb_h, float dt)
         static HkDeckAnim deck_anim;
         hk_deck_step(&deck_anim, &s, dt);
         s.anim = &deck_anim;
+        /* the speed colour ramp and, on a boost, the hot tip, the paint
+         * flecks and the deck's glow */
+        s.deck_fx = HK_FX_RAMP | HK_FX_HOTTIP | HK_FX_STREAKS | HK_FX_GLOW;
     }
     if (style == 1)      hk_draw_refined(&b, &s, float(fb_w), float(fb_h));
     else if (style == 3) hk_draw_deck(&b, &s, float(fb_w), float(fb_h));

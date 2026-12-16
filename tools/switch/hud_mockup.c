@@ -197,6 +197,20 @@ static void clip_state(HkState *s, float t)
 
 static void write_ppm(const char *path);
 
+static unsigned clip_fx;   /* HK_FX_ bits for a preview clip */
+static int clip_kind;      /* 0 the full run, 1 the speed-and-boost run */
+
+/* The speed-and-boost run: speed climbs from a standstill to full over
+ * three seconds, then a boost runs for three. */
+static void fx_state(HkState *s, float t)
+{
+    state_for(s, "wired");
+    strcpy(s->rider, "NOVA");
+    s->cans_cap = 30; s->cans = 20; s->health = 0.8f;
+    s->speed = t < 3.0f ? t / 3.0f : 1.0f;
+    if (t >= 3.4f) { s->boosting = 1; s->cans = 10; }
+}
+
 static int deck_clip(const char *pattern)
 {
     static HkVert verts[HK_MAX_VERTS];
@@ -205,12 +219,14 @@ static int deck_clip(const char *pattern)
     const float dt = 1.0f / 30;
     int f, worst = 0;
     memset(&an, 0, sizeof an);
-    for (f = 0; f < 270; f++) {
+    const int frames = clip_kind ? 195 : 270;
+    for (f = 0; f < frames; f++) {
         HkBuf b = { verts, 0, HK_MAX_VERTS, 0 };
         HkState s;
         char path[512];
         int i;
-        clip_state(&s, f * dt);
+        if (clip_kind) fx_state(&s, f * dt); else clip_state(&s, f * dt);
+        s.deck_fx = clip_fx;
         /* the overlay's health trail, as in game */
         if (s.health >= trail) {
             trail = s.health;
@@ -230,7 +246,7 @@ static int deck_clip(const char *pattern)
         snprintf(path, sizeof path, pattern, f);
         write_ppm(path);
     }
-    fprintf(stderr, "270 frames, %d dropped at worst\n", worst);
+    fprintf(stderr, "%d frames, %d dropped at worst\n", frames, worst);
     return 0;
 }
 
@@ -275,8 +291,20 @@ int main(int argc, char **argv)
     img = (uint8_t *)malloc((size_t)W * SS * H * SS * 3);
     if (!img)
         return 1;
+    if (!strncmp(scene, "deck-fx", 7)) {
+        /* deck-fx<bits>: the speed-and-boost run with HK_FX_ bits on
+         * (deck-fx0 is today's look) */
+        int r;
+        clip_kind = 1;
+        clip_fx = (unsigned)atoi(scene + 7);
+        r = deck_clip(argv[1]);
+        free(img);
+        return r;
+    }
     if (!strcmp(scene, "deck-clip")) {
-        int r = deck_clip(argv[1]);
+        int r;
+        clip_fx = HK_FX_RAMP | HK_FX_HOTTIP | HK_FX_STREAKS | HK_FX_GLOW;  /* as in game */
+        r = deck_clip(argv[1]);
         free(img);
         return r;
     }
