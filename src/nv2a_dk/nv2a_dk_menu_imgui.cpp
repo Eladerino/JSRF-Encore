@@ -2464,6 +2464,7 @@ extern "C" {
 __attribute__((weak)) int xbox_hud_style(void);
 __attribute__((weak)) void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed,
                                          int *boosting);
+__attribute__((weak)) void xbox_hud_rider(char *out, size_t n);
 }
 
 static int hud_pending(void)
@@ -2501,8 +2502,10 @@ static void hud_style_draw(int fb_w, int fb_h, float dt)
     s.show_cans = show[1];
     s.show_speed = show[2];
     s.group = ',';
+    if (style == 3 && xbox_hud_rider)
+        xbox_hud_rider(s.rider, sizeof s.rider);     /* "" until options name it: SIDE B */
     if (style == 1)      hk_draw_refined(&b, &s, float(fb_w), float(fb_h));
-    else if (style == 3) hk_draw_deck(&b, &s, float(fb_w), float(fb_h));   /* s.rider empty: SIDE B */
+    else if (style == 3) hk_draw_deck(&b, &s, float(fb_w), float(fb_h));
     else                 hk_draw(&b, &s, float(fb_w), float(fb_h));
     if (!b.n)
         return;

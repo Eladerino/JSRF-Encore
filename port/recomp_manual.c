@@ -5256,12 +5256,14 @@ void sub_000585E0(void)
  * the "get close to her and pull the Right Trigger" path. JSRF_TALK_LOG=1
  * logs every change of those fields, per character, with the position. */
 extern void sub_00080BD0_gen(void);
+static void rider_seen(uint32_t self);   /* the rider reader, further down */
 void sub_00080BD0(void)
 {
     static struct { uint32_t obj, f308, f2f8, f2dc, f2e0; } seen[16];
     const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
     uint32_t self = g_ecx;
     sub_00080BD0_gen();
+    rider_seen(self);
     if (evt_on()) jsrf_evt_char(self);
     if (ev_log_on() && xbox_guest_span(self, 0xCB0u)) {
         uint32_t f308 = *(const uint32_t *)(m + self + 0x308u);
@@ -6167,6 +6169,114 @@ static int cam_pad_steered(const uint8_t *m, uint32_t who)
         return pad != DRV_NO_PAD && (ctl == DRV_PAD_PLAYS || ctl == DRV_PAD_RECORDED);
     }
     return 0;
+}
+
+/* ---- the rider, for the DECK HUD's label ------------------------------------
+ *
+ * The rider is chosen on the game's own select screen, and the player's
+ * skater is the one its player manager steers from the pad (cam_pad_steered,
+ * the game's own test). Which word of that skater says which rider it is,
+ * and what each rider is called, is learned from the game, so neither is in
+ * this source: a player's options name them, after one logging run on their
+ * own disc.
+ *
+ *   RECOMP_DK_HUD_RIDER_LOG=1   log the player's skater: every small whole
+ *                               number in it when it is first seen, then
+ *                               each one that changes when the skater (or
+ *                               its rider) changes. Pick two or three
+ *                               riders; the word that follows the pick is
+ *                               the one to name.
+ *   RECOMP_DK_HUD_RIDER         off=<byte offset into the skater>
+ *   RECOMP_DK_HUD_RIDER_NAMES   NAME0|NAME1|... in the order of that word's
+ *                               values, as the player reads them in game
+ *
+ * With either unset, or a value past the names, the label reads SIDE B.
+ * Nothing here changes what the game does: it only reads. */
+static const char *hud_item(const char *e, const char *n);   /* the HUD's option parser, further down */
+#define RIDER_SPAN   0xCB0u        /* the skater's size the update already reads */
+#define RIDER_SMALL  64u           /* a rider id is a small whole number */
+static uint32_t s_rider_chr;       /* the player's skater, last seen */
+static double   s_rider_seen;
+
+static int rider_logging(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("RECOMP_DK_HUD_RIDER_LOG"); on = e && *e == '1'; }
+    return on;
+}
+
+static void rider_log(const uint8_t *m, uint32_t chr)
+{
+    static uint32_t prev[RIDER_SPAN / 4], prev_chr;
+    static int have;
+    static double next;
+    const uint32_t *w = (const uint32_t *)(m + chr);
+    double now = jsrf_now();
+    int i, lines = 0, changed_chr = chr != prev_chr;
+    if (!changed_chr && now < next)
+        return;
+    next = now + 2.0;
+    if (!have || changed_chr)
+        fprintf(stderr, "[RIDER] t=%.1f player skater %08X%s\n", now, chr,
+                have ? " (new: words that changed since the last one follow)" : " (first seen: small words follow)");
+    for (i = 0; i < (int)(RIDER_SPAN / 4); i++) {
+        uint32_t v = w[i];
+        int show = have ? v != prev[i] && v < RIDER_SMALL && prev[i] < RIDER_SMALL
+                        : v < RIDER_SMALL && v != 0;
+        if (show && lines < 48) {
+            if (have) fprintf(stderr, "[RIDER]   +0x%03X  %u -> %u\n", i * 4, prev[i], v);
+            else      fprintf(stderr, "[RIDER]   +0x%03X  %u\n", i * 4, v);
+            lines++;
+        }
+        prev[i] = v;
+    }
+    if (lines == 48) fprintf(stderr, "[RIDER]   (more not shown)\n");
+    if (lines) fflush(stderr);
+    prev_chr = chr;
+    have = 1;
+}
+
+static void rider_seen(uint32_t self)
+{
+    const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
+    if (!xbox_guest_span(self, RIDER_SPAN) || !cam_pad_steered(m, self))
+        return;
+    s_rider_chr = self;
+    s_rider_seen = jsrf_now();
+    if (rider_logging())
+        rider_log(m, self);
+}
+
+/* The rider's name for the HUD's label, or "" (the label then reads
+ * SIDE B). Read once per presented frame by the overlay. */
+void xbox_hud_rider(char *out, size_t n)
+{
+    static int init;
+    static uint32_t off = 0xFFFFFFFFu;
+    static char names[512];
+    const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
+    uint32_t id;
+    const char *p;
+    size_t k = 0;
+    if (!n) return;
+    out[0] = 0;
+    if (!init) {
+        const char *e = getenv("RECOMP_DK_HUD_RIDER"), *v = e ? hud_item(e, "off") : NULL;
+        const char *nm = getenv("RECOMP_DK_HUD_RIDER_NAMES");
+        if (v) off = (uint32_t)strtoul(v, NULL, 0);
+        if (off >= RIDER_SPAN || off & 3u) off = 0xFFFFFFFFu;
+        if (nm) snprintf(names, sizeof names, "%s", nm);
+        init = 1;
+    }
+    if (off == 0xFFFFFFFFu || !names[0] || !s_rider_chr || jsrf_now() - s_rider_seen > 0.5
+        || !xbox_guest_span(s_rider_chr, RIDER_SPAN))
+        return;
+    id = *(const uint32_t *)(m + s_rider_chr + off);
+    for (p = names; id && *p; p++)      /* skip to the id'th name */
+        if (*p == '|') id--;
+    if (id) return;
+    while (*p && *p != '|' && k + 1 < n) out[k++] = *p++;
+    out[k] = 0;
 }
 
 /* The menu's GRAFFITI CAMERA row and RECOMP_CAM_GRAFFITI: absent or 1
