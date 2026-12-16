@@ -348,20 +348,6 @@ current shipped build unless it says so.
 
 ### 3.2 The intrinsic hot loops (sub_00191440 and its family) - real mass, no proven lever
 
-> **Note added 2026-12-15 (audit, desk only).** sub_00191440 is
-> not intrinsic game work. port/recomp_manual.c (the sub_001910E0
-> override) describes it as D3D's make-space wait: it spins while
-> the GPU is under 32 KB behind and sleeps on software method 5
-> beyond that. Its iteration count measures time the game thread
-> spends waiting on the walk, so "the guest paces the frame" (§0)
-> partly means "the guest waits on the walk". Earlier runs (not at
-> the patrol) put that wait at 13-16% of the game thread
-> (src/kernel/xbox_memory_layout.c, src/kernel/nv2a_backend_queue.c).
-> Levers exist and are unflown at the patrol: RECOMP_PB_EAGER and
-> draft PR #13 (RECOMP_NV2A_ASYNC). The rest of this section still
-> applies to the other loops in the family. INFERENCE grade: no
-> run has timed it directly.
-
 - **For:** the mass is undeniable and now measured on the
   current lineage: sub_00191440 alone is 26.44% of all guest
   execution volume (main census); the top guest loops
