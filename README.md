@@ -121,22 +121,28 @@ Still being worked on or waiting on a clean hardware test:
   It still needs a hands on test against enemies before it can ship.
 - **The Graffiti settings menu.** The new menu look is approved and a Switch
   test build exists, using art and fonts loaded at run time from your own
-  copy of the game. Classic remains an option. It has not been captured or
-  graded on hardware yet, so there is no picture of it here yet and it is
-  not in the current release.
+  copy of the game. Classic remains an option. It has been captured on real
+  hardware, all seven pages in both looks. A few scroll and popup issues
+  found in that test still need fixing, and it is not in the current
+  release.
 - **A clean missing game screen and rumble.** Test builds exist, but neither
   has passed the hardware test it needs. Neither is promised for the next
   release yet.
 
-> **In-game capture coming:** the Graffiti settings menu on real hardware.
-> This space is reserved for that capture. No mockup is shown in its place.
+<p>
+  <img src="docs/images/encore-overlay-graffiti-display.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Display page in a test build, over gameplay, with the frame rate counter on for testing">
+  <img src="docs/images/encore-overlay-graffiti-graphics.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Graphics page in a test build, over gameplay, with the frame rate counter on for testing">
+</p>
+<p>
+  <img src="docs/images/encore-overlay-graffiti-controller.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Controller page in a test build, over gameplay, with the frame rate counter on for testing">
+  <img src="docs/images/encore-overlay-graffiti-music.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Music page in a test build, over gameplay, with the frame rate counter on for testing">
+</p>
 
-<!-- Overlay capture placeholders. Slot in real hardware captures only,
-     from the graded Graffiti flight, at exactly these paths:
-     docs/images/encore-overlay-graffiti-display.jpg
-     docs/images/encore-overlay-graffiti-graphics.jpg
-     Replace the blockquote above with the images and captions naming the
-     build, picture mode and menu look. Do not use a mockup or host preview. -->
+*Real hardware captures from a Graffiti test build, not the current
+release. Display, Graphics, Controller and Music in the Graffiti look,
+over gameplay in the stretched picture, frame rate counter on for
+testing. This is not a performance claim.*
+
 - **Performance.** Profiling is ongoing. There is no 60 frames a second
   claim here, and no performance number will be added without a verified
   stock clock measurement.
