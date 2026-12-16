@@ -2454,7 +2454,7 @@ void dk_imgui_menu_warm(void)
 }
 
 /* ---- The HUD styles --------------------------------------------------------
- * HUD STYLE REFINED or REMADE: the pieces the port caught the game drawing
+ * HUD STYLE REFINED, REMADE or DECK: the pieces the port caught the game drawing
  * this moment (port/recomp_manual.c, which also left the originals out),
  * redrawn by dk_hudkit.c as one run of untextured triangles (the font
  * atlas' white texel) on the background list, so the HUD costs one draw
@@ -2501,8 +2501,9 @@ static void hud_style_draw(int fb_w, int fb_h, float dt)
     s.show_cans = show[1];
     s.show_speed = show[2];
     s.group = ',';
-    if (style == 1) hk_draw_refined(&b, &s, float(fb_w), float(fb_h));
-    else            hk_draw(&b, &s, float(fb_w), float(fb_h));
+    if (style == 1)      hk_draw_refined(&b, &s, float(fb_w), float(fb_h));
+    else if (style == 3) hk_draw_deck(&b, &s, float(fb_w), float(fb_h));   /* s.rider empty: SIDE B */
+    else                 hk_draw(&b, &s, float(fb_w), float(fb_h));
     if (!b.n)
         return;
     {

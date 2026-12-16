@@ -6661,7 +6661,7 @@ static int s_hud_have[HUD_PIECES];  /* its fields were named */
 static int s_boost_piece = -1;      /* the node holding the boost word, or -1 */
 static uint32_t s_boost_off, s_boost_va;
 static int s_hud_any = -1;          /* -1 until the options are read */
-static int s_hud_style = -1;        /* 0 the game's own, 1 Refined, 2 Remade */
+static int s_hud_style = -1;        /* 0 the game's own, 1 Refined, 2 Remade, 3 Deck */
 static struct {
     double seen;                    /* jsrf_now() when the game last drew it */
     float f[6];
@@ -6674,11 +6674,11 @@ int xbox_hud_style(void)
     if (s_hud_style < 0) {
         const char *e = getenv("RECOMP_DK_HUD");
         s_hud_style = e ? atoi(e) : 0;
-        if (s_hud_style < 0 || s_hud_style > 2) s_hud_style = 0;
+        if (s_hud_style < 0 || s_hud_style > 3) s_hud_style = 0;
     }
     return s_hud_style;
 }
-void xbox_hud_set_style(int style) { s_hud_style = style >= 0 && style <= 2 ? style : 0; }
+void xbox_hud_set_style(int style) { s_hud_style = style >= 0 && style <= 3 ? style : 0; }
 
 /* "name=..." items, comma-separated; returns the value after '=' for the
  * item named n at the start of e, or NULL. */

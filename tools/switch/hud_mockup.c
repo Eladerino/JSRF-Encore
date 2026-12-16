@@ -10,7 +10,10 @@
  * Scenes: play (default: a combo running, a boost ready), boost (boosting,
  * low health just after a hit, few cans, every tag done), race (position,
  * laps and timer, a graffiti soul found), wired (only what the port
- * catches today), specimen (the lettering and icons large).
+ * catches today), specimen (the lettering and icons large). refined-<scene>
+ * and deck-<scene> draw the same scenes in the Refined and Deck styles; the
+ * Deck scenes name a made-up rider (a long name in boost, to test the
+ * label's fit, and none in wired, to show the SIDE B fallback).
  * Writes a binary PPM; any image tool turns it into a PNG. */
 #include "dk_hudkit.h"
 
@@ -134,6 +137,7 @@ static void state_for(HkState *s, const char *scene)
     s->show_combo = 1;  s->combo_points = 1250; s->combo_mult = 4; s->tricks = 7;
     s->show_tags = 1;   s->tags_done = 5; s->tags_total = 16;
     s->show_area = 1;   strcpy(s->area, "SHIBUYA TERMINAL");
+    strcpy(s->rider, "NOVA");     /* made up, not one of the game's riders */
     if (!strcmp(scene, "boost")) {
         s->health = 0.18f; s->health_trail = 0.36f;
         s->cans = 6;
@@ -141,6 +145,7 @@ static void state_for(HkState *s, const char *scene)
         s->show_combo = 0; s->score = 220040;
         s->tags_done = 16;
         strcpy(s->area, "99TH STREET");
+        strcpy(s->rider, "MAGNOLIA REX");
     } else if (!strcmp(scene, "race")) {
         s->show_race = 1; s->race_pos = 2; s->lap = 2; s->laps = 3;
         s->show_timer = 1; s->timer_s = 165.40f;
@@ -152,6 +157,7 @@ static void state_for(HkState *s, const char *scene)
          * everything else stays the game's own until a logging run proves
          * its values. */
         s->show_score = s->show_combo = s->show_tags = s->show_area = 0;
+        s->rider[0] = 0;          /* the port can't read the rider yet */
     }
 }
 
@@ -164,7 +170,7 @@ int main(int argc, char **argv)
     FILE *f;
     int i, x, y;
     if (argc < 2) {
-        fprintf(stderr, "usage: %s out.ppm [play|boost|race|wired|specimen|refined[-boost|-race|-wired]] [width height]\n", argv[0]);
+        fprintf(stderr, "usage: %s out.ppm [play|boost|race|wired|specimen|refined[-boost|-race|-wired]|deck[-boost|-race|-wired]] [width height]\n", argv[0]);
         return 2;
     }
     if (getenv("HUD_MOCKUP_SS")) {
@@ -187,6 +193,11 @@ int main(int argc, char **argv)
         backdrop(!strcmp(base, "race"));
         state_for(&s, base);
         hk_draw_refined(&b, &s, (float)W, (float)H);
+    } else if (!strncmp(scene, "deck", 4)) {
+        const char *base = scene[4] == '-' ? scene + 5 : "play";
+        backdrop(!strcmp(base, "race"));
+        state_for(&s, base);
+        hk_draw_deck(&b, &s, (float)W, (float)H);
     } else {
         backdrop(!strcmp(scene, "race"));
         state_for(&s, scene);

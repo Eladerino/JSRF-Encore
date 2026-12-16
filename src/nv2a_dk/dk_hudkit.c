@@ -990,6 +990,295 @@ int hk_draw(HkBuf *b, const HkState *s, float w, float h)
     return b->n - n0;
 }
 
+/* ---- the Deck style ------------------------------------------------------ */
+
+/* Encore's own look, from its Side B cassette and its sprayed bands: the
+ * deck is a dark plate with a yellow label and a tape window, and the
+ * paint on it is sprayed (ragged edges, a little mist) rather than cut.
+ * Every shape is drawn here; the ragged edges come from a fixed hash, so
+ * the paint looks the same every frame instead of crawling. */
+#define C_PLATE    RGBA(18, 18, 26, 238)
+#define C_WINDOW   RGBA(10, 10, 15, 255)
+#define C_RIM      RGBA(44, 45, 56, 255)
+#define C_PRIMER   RGBA(46, 47, 58, 255)
+#define C_LAMP     RGBA(30, 31, 40, 255)
+#define C_SOFT     RGBA(200, 200, 208, 255)
+
+static float hrand(int i, int seed)
+{
+    uint32_t x = (uint32_t)i * 2654435761u ^ (uint32_t)seed * 2246822519u;
+    x ^= x >> 15; x *= 2246822519u; x ^= x >> 13; x *= 3266489917u; x ^= x >> 16;
+    return (x & 0xFFFFFF) / 16777215.0f;
+}
+
+static uint32_t with_alpha(uint32_t c, unsigned a) { return (c & 0x00FFFFFFu) | (uint32_t)a << 24; }
+
+/* A rectangle with round corners, any width and height. */
+static void round_rect(HkBuf *b, float x0, float y0, float x1, float y1, float r, uint32_t c)
+{
+    if (r * 2 > y1 - y0) r = (y1 - y0) / 2;
+    if (r * 2 > x1 - x0) r = (x1 - x0) / 2;
+    rect(b, x0 + r, y0, x1 - r, y1, c, c);
+    rect(b, x0, y0 + r, x0 + r, y1 - r, c, c);
+    rect(b, x1 - r, y0 + r, x1, y1 - r, c, c);
+    disc(b, x0 + r, y0 + r, r, r, c, c);
+    disc(b, x1 - r, y0 + r, r, r, c, c);
+    disc(b, x0 + r, y1 - r, r, r, c, c);
+    disc(b, x1 - r, y1 - r, r, r, c, c);
+}
+
+/* A mist dot: a hexagon, cheaper than a disc and as round at its size. */
+static void dot(HkBuf *b, float x, float y, float r, uint32_t c)
+{
+    int i;
+    for (i = 0; i < 6; i++) {
+        float a0 = 1.0471976f * i, a1 = 1.0471976f * (i + 1);
+        tri(b, x, y, c, x + r * cosf(a0), y + r * sinf(a0), c, x + r * cosf(a1), y + r * sinf(a1), c);
+    }
+}
+
+/* Paint sprayed from x0 to xe over a band whose top runs from ta (at x0)
+ * to tb (at x1) and whose bottom is bot: ragged top and bottom edges, a
+ * jagged tip, and a little mist past both edges. The band's full length
+ * x0..x1 sets its slope, so a wedge fills along its own shape. */
+static void spray_fill(HkBuf *b, float x0, float x1, float ta, float tb, float bot, float xe,
+                       float u, int seed, uint32_t ct, uint32_t cb, int mist)
+{
+    const float step = 3.0f * u, amp = 0.7f * u;
+    float px = x0, pt = 0, pb = 0;
+    int i, n;
+    if (xe <= x0 + 0.5f * u)
+        return;
+    n = (int)ceilf((xe - x0) / step);
+    for (i = 0; i <= n; i++) {
+        float x = i == n ? xe : x0 + i * step;
+        float f = (x - x0) / (x1 - x0);
+        float t = ta + (tb - ta) * f + (hrand(i, seed) - 0.5f) * 2 * amp;
+        float bt = bot + (hrand(i, seed + 7) - 0.5f) * 2 * amp;
+        if (i) {
+            float q[8] = { px, pt, x, t, x, bt, px, pb };
+            quad(b, q, ct, cb);
+        }
+        px = x; pt = t; pb = bt;
+    }
+    /* the tip: a point that leans forward, the way a can's pass trails off */
+    tri(b, px, pt, ct, px + (1.5f + 2.0f * hrand(n, seed + 3)) * u, (pt + pb) / 2, mix(ct, cb, 0.5f), px, pb, cb);
+    if (mist) {
+        int dots = (int)((xe - x0) / u * 0.35f);
+        for (i = 0; i < dots; i++) {
+            float x = x0 + (xe - x0) * hrand(i, seed + 11);
+            float f = (x - x0) / (x1 - x0), top = ta + (tb - ta) * f;
+            int above = hrand(i, seed + 13) < 0.5f;
+            float d = (0.6f + 2.4f * hrand(i, seed + 17)) * u;
+            dot(b, x, above ? top - d : bot + d, (0.35f + 0.45f * hrand(i, seed + 19)) * u,
+                with_alpha(above ? ct : cb, 150));
+        }
+    }
+}
+
+/* A tape reel: a white flange, a dark well and a cyan hub with three
+ * spokes. */
+static void reel(HkBuf *b, float cx, float cy, float r, float u)
+{
+    int i;
+    disc(b, cx, cy, r + 1.4f * u, r + 1.4f * u, C_INK, C_INK);
+    disc(b, cx, cy, r, r, C_WHITE, C_WHITE);
+    disc(b, cx, cy, r * 0.62f, r * 0.62f, C_INK, C_INK);
+    disc(b, cx, cy, r * 0.42f, r * 0.42f, C_CYAN_T, C_CYAN_B);
+    for (i = 0; i < 3; i++) {
+        float a = 1.5707963f + 2.0943951f * i;
+        stroke(b, cx, cy, cx + r * 0.42f * cosf(a), cy - r * 0.42f * sinf(a), 0.9f * u, C_INK);
+    }
+}
+
+/* Rotate everything appended since n0 by ang (radians, clockwise on
+ * screen) about (cx, cy): the one way the kit draws a tilted piece. */
+static void rotate_since(HkBuf *b, int n0, float cx, float cy, float ang)
+{
+    const float c = cosf(ang), s = sinf(ang);
+    int i;
+    for (i = n0; i < b->n; i++) {
+        float dx = b->v[i].x - cx, dy = b->v[i].y - cy;
+        b->v[i].x = cx + dx * c - dy * s;
+        b->v[i].y = cy + dx * s + dy * c;
+    }
+}
+
+/* BOOST! tagged at (x, y) top left, size tall: a cyan shadow, an ink
+ * keyline and yellow, tilted up a few degrees, with one drip. */
+static void boost_tag(HkBuf *b, float x, float y, float size, float u)
+{
+    const char *t = "BOOST!";
+    const float th = size * 0.25f, k = size * 0.10f, tw = text_width(t, size);
+    const int n0 = b->n;
+    const float dx = x + tw * 0.80f, dy0 = y + size + k, dy1 = dy0 + 5.5f * u;
+    text_pass(b, t, x + 1.8f * u, y + 1.8f * u, size, th + 2 * k, C_CYAN_B);
+    stroke(b, dx, dy0 - k, dx, dy1, 2.6f * u, C_INK);
+    disc(b, dx, dy1, 1.7f * u, 1.9f * u, C_INK, C_INK);
+    text_pass(b, t, x, y, size, th + 2 * k, C_INK);
+    text_pass(b, t, x, y, size, th, C_YEL_T);
+    stroke(b, dx, dy0 - k, dx, dy1, 1.1f * u, C_YEL_B);
+    disc(b, dx, dy1, 0.9f * u, 1.1f * u, C_YEL_B, C_YEL_B);
+    rotate_since(b, n0, x + tw / 2, y + size / 2, -0.105f);
+}
+
+/* The rider's name on the label, in the kit's lettering: full size while
+ * it fits, smaller down to a floor, then cut short. Lower case is raised,
+ * since the lettering is capitals. */
+static void rider_name(HkBuf *b, const char *name, float x, float ymid, float maxw, float size, float u)
+{
+    char t[sizeof ((HkState *)0)->rider];
+    const float floor_sz = 7.0f * u;
+    size_t i, n = 0;
+    for (i = 0; name[i] && n + 1 < sizeof t; i++)
+        t[n++] = name[i] >= 'a' && name[i] <= 'z' ? (char)(name[i] - 32) : name[i];
+    t[n] = 0;
+    if (!n) {
+        strcpy(t, "SIDE B");
+        n = strlen(t);
+    }
+    while (size > floor_sz && text_width(t, size) > maxw)
+        size -= 0.25f * u;
+    while (n > 1 && text_width(t, size) > maxw)
+        t[--n] = 0;
+    label(b, t, x, ymid - size / 2, size, C_INK);
+}
+
+/* The cassette deck, top right: health, cans, boosts and the rider. */
+static void deck_cluster(HkBuf *b, const HkState *s, float w, float u)
+{
+    const float R = w - EDGE * u, T = 9 * u, PW = 220 * u, PH = 73 * u, L = R - PW;
+    const int cans = s->cans < 0 ? 0 : s->cans, ready = s->show_cans && cans >= 10;
+    float x, i;
+    /* the plate: shadow, keyline, body and four screws */
+    round_rect(b, L - 1.6f * u + 3 * u, T - 1.6f * u + 3 * u, R + 1.6f * u + 3 * u, T + PH + 1.6f * u + 3 * u, 9.6f * u, C_SHADOW);
+    round_rect(b, L - 1.6f * u, T - 1.6f * u, R + 1.6f * u, T + PH + 1.6f * u, 9.6f * u, C_INK);
+    round_rect(b, L, T, R, T + PH, 8 * u, C_PLATE);
+    disc(b, L + 6 * u, T + 6 * u, 1.4f * u, 1.4f * u, C_DIM, C_DIM);
+    disc(b, R - 6 * u, T + 6 * u, 1.4f * u, 1.4f * u, C_DIM, C_DIM);
+    disc(b, L + 6 * u, T + PH - 6 * u, 1.4f * u, 1.4f * u, C_DIM, C_DIM);
+    disc(b, R - 6 * u, T + PH - 6 * u, 1.4f * u, 1.4f * u, C_DIM, C_DIM);
+    /* the label: yellow, a black tab with three cyan slashes, the rider */
+    rect(b, L + 9 * u, T + 5 * u, R - 9 * u, T + 27 * u, C_YEL_T, C_YEL_B);
+    {
+        float p[8];
+        int k;
+        para(p, L + 13 * u, T + 8.5f * u, 25 * u, 15 * u, 3.3f * u);
+        quad(b, p, C_INK, C_INK);
+        for (k = 0; k < 3; k++) {
+            para(p, L + 19 * u + k * 5.4f * u, T + 11 * u, 2.6f * u, 10 * u, 2.4f * u);
+            quad(b, p, C_CYAN_T, C_CYAN_B);
+        }
+        rider_name(b, s->rider, L + 44 * u, T + 16 * u, (ready ? R - 66 * u : R - 14 * u) - (L + 44 * u),
+                   12 * u, u);
+    }
+    /* the tape window, its reels and the health sprayed along the tape */
+    {
+        const float wy0 = T + 31 * u, wy1 = T + 51 * u, cy = (wy0 + wy1) / 2, rr = 7.6f * u;
+        const float hx0 = L + 33 * u, hx1 = R - 33 * u, hy0 = cy - 5.3f * u, hy1 = cy + 5.3f * u;
+        round_rect(b, L + 9.6f * u, wy0 - 0.9f * u, R - 9.6f * u, wy1 + 0.9f * u, 10.9f * u, C_RIM);
+        round_rect(b, L + 10.5f * u, wy0, R - 10.5f * u, wy1, 10 * u, C_WINDOW);
+        reel(b, L + 20.5f * u, cy, rr, u);
+        reel(b, R - 20.5f * u, cy, rr, u);
+        spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx1, u, 5, C_PRIMER, C_PRIMER, 0);
+        if (s->show_health) {
+            float hp = s->health < 0 ? 0 : s->health > 1 ? 1 : s->health;
+            float tr = s->health_trail > hp ? (s->health_trail > 1 ? 1 : s->health_trail) : hp;
+            int low = hp < 0.25f;
+            if (tr > hp)
+                spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx0 + (hx1 - hx0) * tr, u, 8, C_WHITE, C_WHITE, 0);
+            spray_fill(b, hx0, hx1, hy0, hy0, hy1, hx0 + (hx1 - hx0) * hp, u, 9,
+                       low ? C_RED_T : C_YEL_T, low ? C_RED_B : C_YEL_B, 1);
+        }
+    }
+    if (!s->show_cans)
+        return;
+    /* the tape counter: three cells of the count, then the cap */
+    {
+        char num[8];
+        const float cy0 = T + 55 * u, cw = 12 * u, chh = 14 * u, sz = 9 * u;
+        int k;
+        snprintf(num, sizeof num, "%03d", cans > 999 ? 999 : cans);
+        for (k = 0; k < 3; k++) {
+            char d[2] = { num[k], 0 };
+            float cx = L + 12 * u + k * (cw + 2 * u);
+            round_rect(b, cx - 0.8f * u, cy0 - 0.8f * u, cx + cw + 0.8f * u, cy0 + chh + 0.8f * u, 2.6f * u, C_EMPTY);
+            round_rect(b, cx, cy0, cx + cw, cy0 + chh, 2 * u, C_WINDOW);
+            label(b, d, cx + cw / 2 - text_width(d, sz) / 2 - 0.6f * u, cy0 + (chh - sz) / 2, sz, cans ? C_WHITE : C_RED_T);
+        }
+        if (s->cans_cap > 0) {
+            char cap[16];
+            snprintf(cap, sizeof cap, "/%d", s->cans_cap);
+            label(b, cap, L + 12 * u + 3 * (cw + 2 * u) + 1.5f * u, cy0 + 5 * u, 7 * u, C_SOFT);
+        }
+    }
+    /* the boost lamps, right-aligned: lit yellow with a glow, ochre as
+     * they fill, dark when empty */
+    {
+        int boosts = s->cans_cap > 0 ? (s->cans_cap + 9) / 10 : 3, k;
+        const float lw = 21 * u, lh = 11 * u, pitch = 25 * u, ly = T + 56.5f * u;
+        if (boosts > 4) boosts = 4;
+        if (boosts < 1) boosts = 1;
+        x = R - 12 * u - boosts * pitch + (pitch - lw);
+        for (k = 0; k < boosts; k++) {
+            float lx = x + k * pitch;
+            float fill = (cans - k * 10) / 10.0f;
+            if (fill >= 1) {
+                round_rect(b, lx - 3.5f * u, ly - 3.5f * u, lx + lw + 3.5f * u, ly + lh + 3.5f * u, 6 * u, RGBA(255, 220, 60, 34));
+                round_rect(b, lx - 2 * u, ly - 2 * u, lx + lw + 2 * u, ly + lh + 2 * u, 4.6f * u, RGBA(255, 220, 60, 70));
+            }
+            round_rect(b, lx - 1.1f * u, ly - 1.1f * u, lx + lw + 1.1f * u, ly + lh + 1.1f * u, 3.6f * u, C_INK);
+            round_rect(b, lx, ly, lx + lw, ly + lh, 2.6f * u, C_LAMP);
+            if (fill >= 1)
+                rect(b, lx + 1.3f * u, ly + 1.3f * u, lx + lw - 1.3f * u, ly + lh - 1.3f * u, C_YEL_T, C_YEL_B);
+            else if (fill > 0)
+                rect(b, lx + 1.3f * u, ly + 1.3f * u, lx + 1.3f * u + (lw - 2.6f * u) * fill, ly + lh - 1.3f * u, C_OCHRE, C_OCHRE);
+        }
+    }
+    (void)i;
+    if (ready)
+        boost_tag(b, R - 62 * u, T + 9 * u, 13 * u, u);
+}
+
+/* Speed, bottom right: a band of sprayed paint that widens to the right,
+ * over a dark primer coat that shows its full length; cyan, pink with
+ * speed lines while a boost runs. */
+static void deck_speed(HkBuf *b, const HkState *s, float w, float h, float u)
+{
+    const float x1 = w - EDGE * u, x0 = x1 - 143 * u, bot = h - 19 * u, full = 16 * u, k = 2 * u;
+    const float ta = bot - full * 0.25f, tb = bot - full;
+    float sp = s->speed < 0 ? 0 : s->speed > 1 ? 1 : s->speed, xe = x0 + (x1 - x0) * sp;
+    float p[8] = { x0 - k, ta - k, x1 + k, tb - k, x1 + k, bot + k, x0 - k, bot + k }, sh[8];
+    offset(sh, p, 1.6f * u, 1.6f * u);
+    quad(b, sh, C_SHADOW, C_SHADOW);
+    quad(b, p, RGBA(14, 14, 20, 235), RGBA(14, 14, 20, 235));
+    spray_fill(b, x0 + 0.6f * u, x1 - 0.6f * u, ta + 0.6f * u, tb + 0.6f * u, bot - 0.6f * u, x1 - 0.6f * u, u, 21, C_PRIMER, C_PRIMER, 0);
+    spray_fill(b, x0, x1, ta, tb, bot, xe, u, 3, s->boosting ? C_PINK_T : C_CYAN_T, s->boosting ? C_PINK_B : C_CYAN_B, 1);
+    if (s->boosting) {
+        int i;
+        for (i = 0; i < 3; i++) {
+            float ly = tb + 3 * u + i * 4.6f * u, lx = xe + 5 * u + i * 4.6f * u;
+            if (lx + 12 * u > w - 4 * u) lx = w - 16 * u;
+            stroke(b, lx, ly, lx + 12 * u, ly, 1.5f * u, C_PINK_T);
+        }
+    }
+}
+
+int hk_draw_deck(HkBuf *b, const HkState *s, float w, float h)
+{
+    const float u = h / 480.0f;
+    int n0 = b->n;
+    if (s->show_race)        race_block(b, s, u);
+    else if (s->show_score)  score_block(b, s, u);
+    if (s->show_timer)  timer_block(b, s, w, u);
+    if (s->show_health || s->show_cans) deck_cluster(b, s, w, u);
+    if (s->show_area && s->area[0]) area_block(b, s, h, u);
+    if (s->show_tags)   tags_block(b, s, h, u);
+    if (s->show_speed)  deck_speed(b, s, w, h, u);
+    if (s->show_soul)   soul_block(b, s, w, h, u);
+    return b->n - n0;
+}
+
 int hk_draw_specimen(HkBuf *b, float w, float h)
 {
     const float u = h / 480.0f;

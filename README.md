@@ -55,8 +55,10 @@ so expect bugs in later areas. Open issues and the testing setup are in the
   Show Area Names puts a short banner up naming each area as you start
   skating in it (on by default; off is the game as it shipped). HUD STYLE
   (experimental) picks Classic (the game's own, the default), Refined (its
-  health bar, cans and speed meter redrawn clean in the same places) or
-  Remade (a new layout). Both redrawn styles are drawn by the port, not
+  health bar, cans and speed meter redrawn clean in the same places),
+  Remade (a new layout) or Deck (Encore's own look: a cassette deck with
+  sprayed paint, the label reading SIDE B until the port can read your
+  rider). The redrawn styles are drawn by the port, not
   taken from the game, and only replace a piece once your options say where
   your copy of the game draws it; nothing learned from the game ships with
   the port.

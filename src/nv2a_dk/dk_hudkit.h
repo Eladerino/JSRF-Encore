@@ -58,6 +58,7 @@ typedef struct {
     int   show_soul;
     int   soul_no;
     char  group;            /* thousands separator: ',' '.' or ' ' */
+    char  rider[24];        /* the active rider's name for the Deck style's label; empty shows SIDE B */
 } HkState;
 
 /* Lay the HUD out for a w x h frame and append it to b. Pieces sit at the
@@ -69,6 +70,14 @@ int hk_draw(HkBuf *b, const HkState *s, float w, float h);
  * can and count, speed wedge, at the right) redrawn clean, upright and
  * flat. The race position and lap stay the game's in this style. */
 int hk_draw_refined(HkBuf *b, const HkState *s, float w, float h);
+
+/* The Deck style, Encore's own look: the health, cans and boosts as a
+ * cassette deck top right (health sprayed along the tape between two
+ * reels, the rider's name on the label, a tape counter and three boost
+ * lamps, BOOST! tagged over the label once a boost is ready), and speed as
+ * a band of sprayed paint bottom right. Score, timer, area, tags and soul
+ * are Remade's pieces. */
+int hk_draw_deck(HkBuf *b, const HkState *s, float w, float h);
 
 /* A sheet of the kit's lettering and icons at large size, for judging the
  * shapes (the host mockup only; nothing in game calls it). */
