@@ -6,6 +6,7 @@
   <a href="https://github.com/Eladerino/jsrf-encore-nx/releases/latest"><b>Download</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
+  <a href="#jsrf-encore-in-development">In development</a> ·
   <a href="docs/switch-port.md">Port notes</a> ·
   <a href="#credits">Credits</a>
 </p>
@@ -45,8 +46,9 @@ so expect bugs in later areas. Open issues and the testing setup are in the
   menu's own look: CLASSIC, or GRAFFITI, drawn in the Remade HUD's design,
   with a JUMP strip on long pages whose sections ZL and ZR step between
   (`RECOMP_MENU_LOOK=classic|graffiti` in `options.txt`).
-- **Picture.** Widescreen stretch (on by default), true widescreen or the
-  original 4:3, internal resolution from 1x to 4x, anisotropic filtering,
+- **Picture.** In the current release, widescreen stretch (on by default) or
+  the original 4:3. True widescreen is in development and is not in v0.5.7.
+  Internal resolution from 1x to 4x, anisotropic filtering,
   a frame rate counter, and optional CRT, vignette, anti-aliasing and
   sharpening filters, all off by default. Smooth Cut-out Edges (off by
   default) removes the dark outline leaves and fences can get above 1x.
@@ -75,6 +77,94 @@ so expect bugs in later areas. Open issues and the testing setup are in the
   boot-time setting with a note on each line. Info > Reset All Settings puts
   everything back to the defaults without touching your save.
 
+## JSRF Encore in development
+
+This section is a provisional look at the next release. Nothing here is in
+the v0.5.7 download above, and there is no release date yet. If you just want
+to play, use the current release and the install steps on this page. Do not
+rename your working `sdmc:/switch/jsrf-unleashed/` folder by hand.
+
+Already working in development builds on real hardware:
+
+- **True widescreen.** Gameplay fills 16:9 with a wider view instead of a
+  stretched picture, with the health, spray cans and boost display moved to
+  the screen edges. The boost effect has been fixed so it covers the full
+  width without seams. Stretch stays the default for now, and true
+  widescreen will be an option. Some scenes still need testing, including
+  dialogue, split screen and versus.
+- **Wide culling.** A test build drew scenery at the far edges of the wider
+  view that the game would otherwise skip. That extra scenery costs
+  performance. It is planned as an option that is off by default, and the
+  final option still needs its own hardware test.
+- **A new HUD, in part.** It is heavily inspired by the Velocity HUD in
+  [ReJet](https://github.com/Rossybergg/ReJet) by Rossybergg, whose menu
+  and HUD work set the bar for presentation here: the leaning layout, the
+  can tile, an arrow for every 10 cans, BOOST READY, and the cyan speed
+  staircase that goes pink while boosting all follow his design. Full
+  credit to ReJet for that. Encore's HUD is drawn from scratch in this
+  project's own code, with its own lettering. No ReJet code, art, fonts
+  or sprites are used. On a separate test build, with the stretched
+  picture and the Remade style chosen explicitly, the wired pieces were
+  captured on real hardware: segmented health, spray can count and capacity,
+  speed gauge, and chevron arrows with a BOOST READY plate. The Classic style
+  was checked at the same starting pad. Score, combo, trick, timer, race and
+  soul pieces stay the game's own. Damage, split screen, 4:3, true
+  widescreen and the Refined style were not tested in that flight. The new
+  HUD does not yet work out of the box in a shipped download, so it is not
+  promised here until that is solved and tested on the final build.
+
+![Real hardware capture from a HUD test build in the stretched picture, showing segmented health, 10 of 30 spray cans, chevron arrows and BOOST READY. The frame rate counter was on for testing](docs/images/encore-hud-development.jpg)
+
+*Real hardware capture from a test build, not the current release. Stretched
+picture, Remade HUD chosen explicitly, frame rate counter on for testing.
+Only the health, cans, gauge and boost pieces are new.*
+
+
+Still being worked on or waiting on a clean hardware test:
+
+- **The Encore rename.** New name, icon and folder, with an automatic move
+  from the old folder on first launch. The scripted end to end migration
+  test passed on real hardware, including the real folder move and exact
+  rollback. Loading an existing save from the new folder still needs a
+  hands on check.
+- **A clock floor.** Some boots start the GPU below stock speed and stay
+  there. A fix that raises it back to stock, never above, corrected every
+  affected boot in testing. The final registered test is still owed.
+- **Enemy camera with the graffiti camera off.** A candidate fix is built.
+  It still needs a hands on test against enemies before it can ship.
+- **The Graffiti settings menu.** The new menu look is approved and a Switch
+  test build exists, using art and fonts loaded at run time from your own
+  copy of the game. Classic remains an option. It has been captured on real
+  hardware, all seven pages in both looks. A few scroll and popup issues
+  found in that test still need fixing, and it is not in the current
+  release.
+- **A clean missing game screen and rumble.** Test builds exist, but neither
+  has passed the hardware test it needs. Neither is promised for the next
+  release yet.
+
+<p>
+  <img src="docs/images/encore-overlay-graffiti-display.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Display page in a test build, over gameplay, with the frame rate counter on for testing">
+  <img src="docs/images/encore-overlay-graffiti-graphics.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Graphics page in a test build, over gameplay, with the frame rate counter on for testing">
+</p>
+<p>
+  <img src="docs/images/encore-overlay-graffiti-controller.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Controller page in a test build, over gameplay, with the frame rate counter on for testing">
+  <img src="docs/images/encore-overlay-graffiti-music.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Music page in a test build, over gameplay, with the frame rate counter on for testing">
+</p>
+
+*Real hardware captures from a Graffiti test build, not the current
+release. Display, Graphics, Controller and Music in the Graffiti look,
+over gameplay in the stretched picture, frame rate counter on for
+testing. This is not a performance claim.*
+
+- **Performance.** Profiling is ongoing. There is no 60 frames a second
+  claim here, and no performance number will be added without a verified
+  stock clock measurement.
+
+Known issues being carried openly: the minimap can go stale or rotate
+wrongly, and the rank column can appear late after a mission. Later areas
+are still lightly tested.
+
+
 ## Install
 
 You need a Switch running Atmosphère with title takeover, and the
@@ -97,10 +187,11 @@ back them up.
 
 ### Updating
 
-Copy the new `jsrf-encore.nro` over the old one. Your settings, saves and
-`options.txt` stay as they are. Extracting the whole zip again also works,
-but it replaces `options.txt` with the release defaults, so keep a copy if
-you changed it.
+Updating means replacing the NRO, unless a release changed other shipped
+files and its notes say so. Copy the new `jsrf-encore.nro` over the old one.
+Your settings, saves and `options.txt` stay as they are. Extracting the
+whole zip again also works, but it replaces `options.txt` with the release
+defaults, so keep a copy if you changed it.
 
 ### Coming from JSRF Unleashed NX
 
@@ -158,20 +249,6 @@ The Switch code is `port/switch/` (launch check, SD card layout, options,
 logging, crash report) and `src/platform/switch_mem.c`, plus `__SWITCH__`
 branches in the shared code. Where the Switch build differs from the
 desktop defaults, the difference is a runtime option.
-
-## Screenshots
-
-The in-game menu, opened with Minus:
-
-![The Info page of the in-game menu, showing the build version](docs/images/menu-file.jpg)
-
-![The Display page of the in-game menu](docs/images/menu-display.jpg)
-
-![The Music page of the in-game menu](docs/images/menu-music.jpg)
-
-![The Developer page of the in-game menu](docs/images/menu-developer.jpg)
-
-![Shibuya Terminal with the frame rate counter on](docs/images/gameplay-fps.jpg)
 
 ## Upstream project
 
@@ -612,7 +689,7 @@ empty tables in their place.
 - **JuMatt**, creator of [JSRF Unleashed](https://github.com/JuMatt/JetSetRadioFuture-Unleashed),
   the project this port is built on. The free-skate map names and mission
   IDs follow its [0.6.6 selector](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/commit/df1af3d0c01fd93800876183f73976ad4aa92e29).
-- **Eladerino**, the Switch port (JSRF Encore, formerly JSRF Unleashed NX).
+- The Switch port: JSRF Encore, formerly JSRF Unleashed NX.
 - **Hise**, the Brazilian Portuguese translation.
 - **skeammer**, whose [jsrf-nx](https://github.com/skeammer/jsrf-nx) is the
   basis of the Deko3D renderer and shader packs, used with his permission.
@@ -632,10 +709,16 @@ empty tables in their place.
 - [SMAA](https://github.com/iryoku/smaa), the anti-aliasing filter.
 - devkitPro and libnx, the homebrew toolchain and library the Switch build
   is made with.
-- The JSRF Encore banner and `.nro` icon are our own drawings, set in Inter
-  (OFL), with sources in [`docs/branding/`](docs/branding/README.md). The
-  title lettering in the upstream banner (`docs/images/banner.png`) is
+- The JSRF Encore banner and `.nro` icon are our own drawings, lettered in
+  Sedgwick Ave Display and Inter (both OFL), with sources in
+  [`docs/branding/`](docs/branding/README.md). The title lettering in the upstream banner (`docs/images/banner.png`) is
   [Nise JSRF](https://www.dafont.com/nisejsrf.font), a free font by Yoyo.
+- **Rossybergg**, whose [ReJet](https://github.com/Rossybergg/ReJet)
+  Velocity HUD the new HUD here is heavily inspired by, and whose
+  presentation work inspired the direction Encore is taking. Encore's
+  HUD is drawn from scratch in this project's own code, with its own
+  lettering and no ReJet code, art, fonts or sprites used, but the
+  design debt is direct and it is his.
 - Smilebit and SEGA, who made the game.
 
 Licences and full attributions for third-party code are in [NOTICE](NOTICE).

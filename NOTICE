@@ -204,3 +204,15 @@ MPL-2.0 — debug server core (SwitchWakerHD)
 
 
 Contributors to xboxrecomp itself are credited in CONTRIBUTORS.md.
+
+
+Design credit -- ReJet, by Rossybergg
+--------------------------------------
+
+  https://github.com/Rossybergg/ReJet
+
+  The new HUD is heavily inspired by ReJet's Velocity HUD, and its
+  presentation work inspired the direction of this port. Encore's HUD
+  is drawn from scratch in this project's own code, with its own
+  lettering. No ReJet code, art, fonts or sprites are included here.
+  The design credit is Rossybergg's regardless.

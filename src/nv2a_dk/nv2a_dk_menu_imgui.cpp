@@ -58,6 +58,7 @@ constexpr ImVec4 kHelpFace{0.043f, 0.102f, 0.125f, 0.70f};   // #0B1A20, a light
 constexpr ImVec4 kModalFace{0.075f, 0.102f, 0.125f, 0.98f};  // #131A20
 constexpr ImVec4 kCyan{0.184f, 0.831f, 0.910f, 1.0f};       // #2FD4E8
 constexpr ImVec4 kOrange{0.894f, 0.341f, 0.180f, 1.0f};     // #E4572E
+constexpr ImVec4 kEncoreYel{1.0f, 230 / 255.0f, 70 / 255.0f, 1.0f}; // #FFE646, the Remade HUD yellow (JSRF Encore title)
 constexpr ImVec4 kMagenta{0.914f, 0.227f, 0.549f, 1.0f};    // #E93A8C
 constexpr ImVec4 kAmber{1.000f, 0.808f, 0.420f, 1.0f};      // #FFCE6B
 constexpr ImVec4 kText{0.929f, 0.945f, 0.953f, 1.0f};       // #EDF1F3
@@ -810,7 +811,7 @@ void build_menu(int fb_w, int fb_h)
             float w1 = dk_menu_draw_game_text(wdl, ImVec2(hp.x + 104.0f * u, ty),
                                               "JSRF ", 27.0f * u, u32(kTitle));
             dk_menu_draw_game_text(wdl, ImVec2(hp.x + 104.0f * u + w1 + 2.0f * u, ty),
-                                   "ENCORE", 27.0f * u, u32(kOrange));
+                                   "ENCORE", 27.0f * u, u32(kEncoreYel));
             ImGui::SetCursorPosY(y0 + th + 6.0f * u);
         } else {
             float settings_x = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
@@ -821,7 +822,7 @@ void build_menu(int fb_w, int fb_h)
             ImGui::PushFont(nullptr, 34.0f * u);
             ImGui::TextColored(kTitle, "JSRF ");
             ImGui::SameLine(0.0f, 0.0f);
-            ImGui::TextColored(kOrange, "ENCORE");
+            ImGui::TextColored(kEncoreYel, "ENCORE");
             float th = ImGui::GetTextLineHeight();
             ImGui::PopFont();
             ImGui::SetCursorPosY(y0 + th + 6.0f * u);
