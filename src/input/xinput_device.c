@@ -125,6 +125,15 @@ __attribute__((weak)) int nv_window_touch_stick(short *x, short *y)
     return 0;
 }
 
+/* The Android app's on-screen right stick (TOUCH CAMERA: Stick): 1, and
+ * where it is, while a thumb is on it. Weak "none" as above. */
+__attribute__((weak)) int nv_window_touch_rstick(short *x, short *y);
+__attribute__((weak)) int nv_window_touch_rstick(short *x, short *y)
+{
+    (void)x; (void)y;
+    return 0;
+}
+
 /* The window's Nintendo-layout preference (nv2a_gl): 1 when the face
  * buttons are to reach the game by their printed Switch names rather
  * than by Xbox position. A weak definition that says "off", which the
@@ -172,6 +181,8 @@ static int kb_merge(DWORD dwPort, WORD *out, unsigned char analog[8], short axes
     {
         short tx = 0, ty = 0;
         if (nv_window_touch_stick(&tx, &ty)) { axes[0] = tx; axes[1] = ty; }
+        tx = ty = 0;
+        if (nv_window_touch_rstick(&tx, &ty)) { axes[2] = tx; axes[3] = ty; }
     }
     return 1;
 }

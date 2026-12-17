@@ -6497,6 +6497,18 @@ static struct {
 /* The camera's updates (sub_000A5070): one a game frame. */
 static uint32_t s_rcam_frames;
 
+/* The Android app's look area (TOUCH CAMERA: Swipe): a drag turns the view
+ * by distance, not by a held push. The turn since the last call, in
+ * radians (right, up); bit 1 of the result says a drag was made, bit 2 that
+ * the player asked for the view straight behind (a double tap). A weak
+ * definition that says "none", which the app's own replaces. */
+__attribute__((weak)) int nv_window_touch_look(float *dyaw, float *dpitch);
+__attribute__((weak)) int nv_window_touch_look(float *dyaw, float *dpitch)
+{
+    (void)dyaw; (void)dpitch;
+    return 0;
+}
+
 static void rcam_note_pad(XBOX_INPUT_STATE *s)
 {
     float x = (float)s->Gamepad.sThumbRX / 32767.0f, y = (float)s->Gamepad.sThumbRY / 32767.0f;
@@ -6618,6 +6630,19 @@ static void rcam_apply(uint8_t *m, uint32_t cam)
     how = rcam_mode();
     ok = how > 0 && mode != 12 && mode != 14;
     s_rcam.active_until = ok ? now + 0.25 : 0.0;
+    {   /* Taken every frame, so a drag made while the camera is not ours
+         * is dropped rather than applied later. */
+        float tyaw = 0.0f, tpitch = 0.0f;
+        int touch = nv_window_touch_look(&tyaw, &tpitch);
+        if (ok && (touch & 2)) {
+            s_rcam.yaw = s_rcam.pitch = 0.0f;
+            s_rcam.idle = 0.0f;
+        } else if (ok && (touch & 1)) {
+            s_rcam.yaw += tyaw;
+            s_rcam.pitch += tpitch;
+            s_rcam.idle = 0.0f;
+        }
+    }
     if (!ok) {
         s_rcam.yaw = s_rcam.pitch = 0.0f;
         s_rcam.idle = 0.0f;

@@ -231,6 +231,70 @@ int nv_window_touch_stick(short *x, short *y)
     return 1;
 }
 
+/* The touch camera (TouchPadView, the TOUCH CAMERA setting).
+ *
+ * Swipe: the look finger's drag, already turned into radians by the Java
+ * side, adds up here until the camera takes it (recomp_manual.c's
+ * nv_window_touch_look, once a frame). A double tap asks for the view
+ * straight behind. Stick: a right stick under the look finger, as the left
+ * one (xinput_device.c's nv_window_touch_rstick). */
+static pthread_mutex_t g_look_lock = PTHREAD_MUTEX_INITIALIZER;
+static float g_look_yaw, g_look_pitch;
+static int   g_look_flags;
+static volatile short g_rstick_x, g_rstick_y;
+static volatile int   g_rstick_on;
+
+JNIEXPORT void JNICALL
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeTouchLook(JNIEnv *env, jclass cls,
+                                                                 jfloat dyaw, jfloat dpitch,
+                                                                 jboolean recentre)
+{
+    (void)env; (void)cls;
+    pthread_mutex_lock(&g_look_lock);
+    if (recentre) {
+        g_look_yaw = g_look_pitch = 0.0f;
+        g_look_flags = 2;
+    } else if (dyaw != 0.0f || dpitch != 0.0f) {
+        g_look_yaw += dyaw;
+        g_look_pitch += dpitch;
+        g_look_flags |= 1;
+    }
+    pthread_mutex_unlock(&g_look_lock);
+}
+
+int nv_window_touch_look(float *dyaw, float *dpitch);
+int nv_window_touch_look(float *dyaw, float *dpitch)
+{
+    int f;
+    pthread_mutex_lock(&g_look_lock);
+    f = g_look_flags;
+    *dyaw = g_look_yaw;
+    *dpitch = g_look_pitch;
+    g_look_yaw = g_look_pitch = 0.0f;
+    g_look_flags = 0;
+    pthread_mutex_unlock(&g_look_lock);
+    return f;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeTouchRstick(JNIEnv *env, jclass cls,
+                                                                   jint x, jint y, jboolean on)
+{
+    (void)env; (void)cls;
+    g_rstick_x = (short)x;
+    g_rstick_y = (short)y;
+    g_rstick_on = on ? 1 : 0;
+}
+
+int nv_window_touch_rstick(short *x, short *y);
+int nv_window_touch_rstick(short *x, short *y)
+{
+    if (!g_rstick_on) return 0;
+    *x = g_rstick_x;
+    *y = g_rstick_y;
+    return 1;
+}
+
 /* The settings: widescreen now (by the window's thread, as F10 does it). */
 int  nv2a_widescreen(void);
 void nv_window_request_widescreen(int on);
