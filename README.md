@@ -172,10 +172,6 @@ More of v0.6.0, its limits, and what is not in it:
   a development build. A single wrong build is not covered yet.
 - **Rumble.** A test build exists, but it has not passed the hardware and
   hands on tests it needs. It is not in v0.6.0.
-- **Encore Studio, planned.** A separate PC tool is being designed to stage
-  mods, convert your own sound files for custom tracks and mixes, and help
-  with custom graffiti when Encore supports it. It is not available yet,
-  and custom graffiti import does not exist in Encore today.
 
 <p>
   <img src="docs/images/encore-overlay-graffiti-display.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Display page in a development build, over gameplay, with the frame rate counter off">
