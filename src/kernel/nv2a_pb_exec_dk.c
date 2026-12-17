@@ -143,6 +143,25 @@ static uint32_t dma_resolve(uint32_t offset)
     return (uint64_t)offset < XBOX_CONTIG_SIZE ? XBOX_CONTIG_BASE + offset : offset;
 }
 
+/* Whether a guest VA is backed by the guest mapping -- fence_readable
+ * (xbox_memory_layout.c) in shape: the contiguous window is mapped
+ * separately above the main range, and the main range is bounded by how
+ * much address space is actually mapped. fence_readable itself is static
+ * to that file, state and all; xbox_GetMappedSize() is the exported form
+ * of its main-range bound, documented for anything that dereferences an
+ * address it read out of guest memory. The two mapped-state checks
+ * fence_readable also makes (the window is up, the window's backing is
+ * present) have no exported form; this executor only runs on a live
+ * mapping, and the semaphore site keeps its own 0x1000 floor rather than
+ * fence_readable's per-thread XBOX_FS_BASE. */
+static int sem_va_mapped(uint32_t va, uint32_t bytes)
+{
+    if (va >= XBOX_CONTIG_BASE
+            && (uint64_t)va + bytes <= (uint64_t)XBOX_CONTIG_BASE + XBOX_CONTIG_SIZE)
+        return 1;
+    return (size_t)va + bytes <= xbox_GetMappedSize();
+}
+
 /* NV097 methods this executor acts on. */
 /* Blending. The pair this title programs, read from its own pushbuffer
  * rather than guessed: BLEND_ENABLE written 1168 times and left on,
@@ -292,6 +311,7 @@ static struct {
     float    aa_sx, aa_sy;              /* anti-aliasing scale of the surface */
     float    composite[16];
     float    vp_offset[4];
+    uint32_t ws_tag;                    /* widescreen producer tag (marker method) */
     uint32_t xform_mode;                /* SET_TRANSFORM_EXECUTION_MODE */
     int      composite_set;
 } s_gpu;
@@ -1321,6 +1341,7 @@ static void describe_state(Nv2aRawBatch *rb)
     rb->xform = batch_is_vp() ? 2u : batch_is_ffp() ? 1u : 0u;
     memcpy(rb->composite, s_gpu.composite, sizeof rb->composite);
     memcpy(rb->vp_offset, s_gpu.vp_offset, sizeof rb->vp_offset);
+    rb->ws_tag = s_gpu.ws_tag;
     rb->aa_sx = s_gpu.aa_sx;
     rb->aa_sy = s_gpu.aa_sy;
     /* SET_TEXTURE_OFFSET and SET_TEXTURE_PALETTE of each stage, resolved
@@ -2301,7 +2322,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                     s_sem_base_known = 1;
                 }
                 va = dma_resolve(s_sem_base + s_sem_offset);
-                if (va < 0x1000u || va + 4 > 0xFFFFFFFCu)
+                if (va < 0x1000u || !sem_va_mapped(va, 4))
                     va = 0;
             }
             if (va) {
@@ -2327,6 +2348,14 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
             note_unhandled(method, param);
             return;
         }
+    }
+    /* Widescreen producer marker: a NO_OPERATION the port injects in
+     * stream order around a HUD function whose direct draws the guest
+     * transform setup resets the viewport offset for (the boost icon).
+     * Intercepted here, never a software-method trap. */
+    if (subch == 0 && method == 0x0100 && (param & 0xFFFFFF00u) == 0x57534200u) {
+        s_gpu.ws_tag = param & 0xFFu;
+        return;
     }
     /* NO_OPERATION with a non-zero parameter is a trap (trap_deliver). */
     if (subch == 0 && method == 0x0100 && param) {
@@ -2525,6 +2554,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                          ? (s_gpu.flip_write + 1) % s_gpu.flip_modulo
                          : s_gpu.flip_write + 1;
         s_gpu.flips++;
+        s_gpu.ws_tag = 0;               /* a lost leave marker never tags the next frame */
         /* Verbose runs: the ranked unhandled-method report every 600 flips,
          * so a run that is killed rather than exits still leaves one. */
         if (pb_verbose() && s_gpu.flips % 600 == 0)
@@ -2975,7 +3005,7 @@ static void peek_addresses(void)
         uint32_t va = (uint32_t)strtoul(tok, NULL, 0);
         uint32_t v;
         float f;
-        if (va < 0x1000u || va >= 0x04000000u)
+        if (va < 0x1000u || (uint64_t)va + 4 > xbox_guest_ram())
             continue;
         v = *(const uint32_t *)(mem + va);
         memcpy(&f, &v, 4);
@@ -3010,7 +3040,7 @@ static void peek_chain(void)
             cur = off;
             fprintf(stderr, "  [CHAIN] start 0x%08X\n", cur);
         } else {
-            if (cur < 0x1000u || cur + 4 >= 0x04000000u) {
+            if (cur < 0x1000u || (uint64_t)cur + 4 > xbox_guest_ram()) {
                 fprintf(stderr, "  [CHAIN] step %d: 0x%08X is not a guest"
                                 " pointer -- chain ends\n", step, cur);
                 return;
@@ -3021,7 +3051,7 @@ static void peek_chain(void)
         }
         step++;
     }
-    if (cur >= 0x1000u && cur + 4 < 0x04000000u)
+    if (cur >= 0x1000u && (uint64_t)cur + 4 <= xbox_guest_ram())
         fprintf(stderr, "  [CHAIN] final value at 0x%08X = 0x%08X\n",
                 cur, *(const uint32_t *)(mem + cur));
     fflush(stderr);

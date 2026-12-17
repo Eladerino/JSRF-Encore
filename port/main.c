@@ -729,7 +729,8 @@ static int host_main(void)
         /* The shaders the game draws with, collected by playing it, for the
          * renderer to build ahead (src/nv2a_gl/nv2a_gl.c, seed_import; the
          * bytes are port/shader_seed.dat, made into shader_seed.c by
-         * port/CMakeLists.txt). */
+         * port/CMakeLists.txt). The repository carries no seed, so unless
+         * a local build adds one this hands over an empty list. */
         extern const unsigned char jsrf_shader_seed[];
         extern const size_t jsrf_shader_seed_len;
         extern void nv2a_set_shader_seed(const void *data, size_t len);
@@ -816,6 +817,18 @@ static int host_main(void)
 
     /* Step 2: Initialize Xbox memory layout */
     printf("Initializing Xbox memory layout...\n");
+#ifdef __SWITCH__
+    {
+        /* The Switch build's guest RAM is fixed at 64 MB: the options
+         * loader passes any JSRF_* key in options.txt to setenv, so an
+         * inherited or user-set JSRF_RAM_MB must not resize the guest
+         * under the span checks, which bound by the run's RAM. Ignore it
+         * loudly rather than silently. */
+        const char *ram_mb = getenv("JSRF_RAM_MB");
+        if (ram_mb)
+            fprintf(stderr, "[MEM] JSRF_RAM_MB=%s ignored on Switch: guest RAM stays 64 MB\n", ram_mb);
+    }
+#else
     if (getenv("JSRF_RAM_MB")) {
         extern void xbox_SetTotalRam(size_t);
         extern void xbox_SetMapSize(size_t);
@@ -823,6 +836,7 @@ static int host_main(void)
         xbox_SetTotalRam(mb << 20);
         xbox_SetMapSize(mb << 20);
     }
+#endif
     if (!xbox_MemoryLayoutInit(xbe_data, xbe_size)) {
         fprintf(stderr, "%s\n", "Failed to initialize Xbox memory layout.\n"
                     "The required virtual address range may be unavailable.");

@@ -606,6 +606,11 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
                 keys |= DK_MENU_TAB_LEFT;
             if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER))
                 keys |= DK_MENU_TAB_RIGHT;
+            /* The triggers as buttons: past half travel reads as held. */
+            if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16384)
+                keys |= DK_MENU_SEC_PREV;
+            if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16384)
+                keys |= DK_MENU_SEC_NEXT;
         }
         nv2a_dk_menu_input(keys);
         g_controller_connected[dwPort] = TRUE;

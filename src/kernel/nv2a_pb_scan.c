@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nv2a_perf_defaults.h"
+#include "kernel.h"   /* XBOX_CONTIG_BASE / XBOX_CONTIG_SIZE */
 
 extern ptrdiff_t xbox_GetMemoryOffset(void);
 
@@ -299,7 +300,7 @@ static int snap_add(uint32_t lo, uint32_t hi, uint32_t tag, int solo)
     const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
     int last = s_nwin - 1, merge;
     size_t n, off;
-    if (hi > (0x80000000u | (64u << 20))) hi = 0x80000000u | (64u << 20);
+    if (hi > (XBOX_CONTIG_BASE | XBOX_CONTIG_SIZE)) hi = XBOX_CONTIG_BASE | XBOX_CONTIG_SIZE;
     if (hi <= lo) return 1;
     n = hi - lo;
     off = snap_place(n, tag != 0);
@@ -401,7 +402,7 @@ static void snap_ensure(uint32_t lo, uint32_t hi)
     if (on < 0) { const char *e = getenv("RECOMP_PB_CALLSNAP");
                   on = e ? atoi(e) != 0 : 1; }
     if (!on || !s_snap_live) return;
-    if (hi > (0x80000000u | (64u << 20))) hi = 0x80000000u | (64u << 20);
+    if (hi > (XBOX_CONTIG_BASE | XBOX_CONTIG_SIZE)) hi = XBOX_CONTIG_BASE | XBOX_CONTIG_SIZE;
     while (cur < hi) {
         uint32_t covered_to = 0, next_lo = hi;
         int i;

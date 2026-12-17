@@ -1294,7 +1294,7 @@ static void bridge_HalReturnToFirmware(void)
         fprintf(stderr, "  [KERNEL] exit requested, guest esp=0x%08X:\n", g_esp);
         for (i = 0; i < 200; i++) {
             uint32_t a = g_esp + i * 4;
-            if (a < 0x00010000u || a >= 0x04000000u) break;
+            if (!xbox_guest_span(a, 48)) break;
             fprintf(stderr, "    GS %08X %08X\n", a,
                     *(const uint32_t *)(mem + a));
         }
@@ -1560,16 +1560,25 @@ static void bridge_RtlLeaveCriticalSection(void)
 }
 
 /* ── KeQueryPerformanceCounter / Frequency (ordinals 126, 127) ─ */
+/* Log-only counters (no behaviour change): these return host nanoseconds
+ * and 1,000,000,000, while lifted rdtsc is scaled to 733,333,333 Hz.
+ * Whether the title calls them at all is unproven; the [LOCK] summary
+ * prints the cumulative counts so a flight can settle it. */
+static unsigned long g_qpc_calls, g_qpf_calls;
 static void bridge_KeQueryPerformanceCounter(void)
 {
-    LARGE_INTEGER li = xbox_KeQueryPerformanceCounter();
+    LARGE_INTEGER li;
+    __atomic_add_fetch(&g_qpc_calls, 1, __ATOMIC_RELAXED);
+    li = xbox_KeQueryPerformanceCounter();
     g_eax = (uint32_t)li.LowPart;
     g_edx = (uint32_t)li.HighPart;
 }
 
 static void bridge_KeQueryPerformanceFrequency(void)
 {
-    LARGE_INTEGER li = xbox_KeQueryPerformanceFrequency();
+    LARGE_INTEGER li;
+    __atomic_add_fetch(&g_qpf_calls, 1, __ATOMIC_RELAXED);
+    li = xbox_KeQueryPerformanceFrequency();
     g_eax = (uint32_t)li.LowPart;
     g_edx = (uint32_t)li.HighPart;
 }
@@ -7130,6 +7139,11 @@ static long long     g_slice_since;
 static unsigned long g_slice_handoffs;
 static unsigned long g_slice_handoff_timeouts;
 static unsigned long g_slice_held_raised;
+/* Log-only: slice ends, and queued hand-overs, while the holder was at
+ * time-critical guest priority. The 4 ms slice has no time-critical
+ * exemption, so a thread inside CRI's priority lock can be switched;
+ * count it before deciding whether an exemption is wanted. */
+static unsigned long g_slice_tc_ends, g_slice_tc_handoffs;
 /* Every take of the lock, by any thread: a hand-over waits for it to move. */
 static unsigned long g_lock_acquires;
 
@@ -7354,6 +7368,9 @@ void xbox_guest_lock_stats(void)
                     "nobody within RECOMP_HANDOFF_US), %lu slice ends put off at "
                     "raised IRQL or in an interrupt or DPC\n",
             g_slice_handoffs, g_slice_handoff_timeouts, g_slice_held_raised);
+    fprintf(stderr, "        counters cumulative: kernel 126 calls %lu, 127 calls %lu, "
+                    "time-critical slice ends %lu, time-critical hand-overs %lu\n",
+            g_qpc_calls, g_qpf_calls, g_slice_tc_ends, g_slice_tc_handoffs);
     g_slice_handoffs = 0;
     g_slice_handoff_timeouts = 0;
     g_slice_held_raised = 0;
@@ -7684,6 +7701,10 @@ void xbox_guest_lock_yield_now(void)
               return;
           }
       } }
+    int tc_holder = xbox_thread_guest_priority(GetCurrentThread())
+                    >= THREAD_PRIORITY_TIME_CRITICAL;
+    if (tc_holder)
+        __atomic_add_fetch(&g_slice_tc_ends, 1, __ATOMIC_RELAXED);
     unsigned long taken = __atomic_load_n(&g_lock_acquires, __ATOMIC_RELAXED);
     xbox_guest_lock_release();
     /*
@@ -7724,6 +7745,8 @@ void xbox_guest_lock_yield_now(void)
           LARGE_INTEGER freq, t0, t;
           long long limit;
           __atomic_add_fetch(&g_slice_handoffs, 1, __ATOMIC_RELAXED);
+          if (tc_holder)
+              __atomic_add_fetch(&g_slice_tc_handoffs, 1, __ATOMIC_RELAXED);
           QueryPerformanceFrequency(&freq);
           QueryPerformanceCounter(&t0);
           limit = (long long)freq.QuadPart * handoff / 1000000;
