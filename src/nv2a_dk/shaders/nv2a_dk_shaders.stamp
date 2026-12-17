@@ -1,0 +1,5 @@
+# sha256 of the GLSL sources and the header shaders/build.sh made from them
+7ed81bd199cdc295cba3ac557ac9826d01c3dad500b9df68824aa43f54cb807e  shaders/nv2a_vs.glsl
+9ea8ece2c7b672c56537721b5a871f1eb4a065a7720d0d7a002fd62bdfd92253  shaders/nv2a_fs.glsl
+d3674ef6da6e4a14c74a302b1db969c9e9e77a9b923bd80311b6119e43697446  shaders/nv2a_vs_fixed.glsl
+70906c27d72b32b0fcb95706f4262412e54382efb52086f165ea0b01e781550d  nv2a_dk_shaders.h

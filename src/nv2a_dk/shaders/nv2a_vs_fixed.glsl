@@ -54,6 +54,9 @@ layout(std140, binding = 2) uniform VsDraw {
     vec4  u_fogp;       /* SET_FOG_PARAMS 0 and 1 */
     uvec4 u_fogm;       /* x SET_FOG_ENABLE, y SET_FOG_MODE, z SET_FOG_GEN_MODE */
     vec4  u_fogpl;      /* SET_FOG_PLANE */
+    vec4  u_wide;       /* true-wide clip-x transform: x scale k, y NDC shift a (1, 0) when wide is off.
+                         * Appended last, same position in nv2a_vs.glsl, dk_gen.c and
+                         * UboVsDraw (nv2a_dk.c) -- the four must agree exactly. */
 };
 
 /* The lighting registers (nv2a_dk.c, light_push), pushed for lit draws. */
@@ -136,8 +139,13 @@ vec4 nv2a_clip(vec3 sw, float w)
 {
     float z = sw.z * u_surf.z;
     sw.xy = nv2a_snap(sw.xy, w) + u_aa.zw * w;
-    return vec4(sw.x * u_surf.x - w, (sw.y * u_surf.y - w) * u_surf.w,
-                (u_flags.x & 4u) != 0u && w > 0.0 ? clamp(z, 0.0, w) : z, w);
+    vec4 c = vec4(sw.x * u_surf.x - w, (sw.y * u_surf.y - w) * u_surf.w,
+                  (u_flags.x & 4u) != 0u && w > 0.0 ? clamp(z, 0.0, w) : z, w);
+    /* Wide: scale NDC x by u_wide.x about the centre, then shift by
+     * u_wide.y (both in NDC). clip.x is w * NDC.x, so clip.x =
+     * k * clip.x + a * w. Identity (1, 0) when wide is off. */
+    c.x = u_wide.x * c.x + u_wide.y * c.w;
+    return c;
 }
 
 /* THE FOG UNIT. The fog value a vertex carries -- a vertex program's oFog.x,

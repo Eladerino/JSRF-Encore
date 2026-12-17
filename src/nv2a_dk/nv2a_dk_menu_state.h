@@ -38,6 +38,7 @@ typedef struct {
     float (*getf)(intptr_t);
     void (*setf)(intptr_t, float);
     void (*run)(intptr_t);
+    unsigned flags;  /* explicit row metadata (DK_ROW_F_*), never inferred from prose */
 } DkRow;
 typedef struct { const char *name; const DkRow *rows; int nrows; } DkPage;
 
@@ -53,6 +54,7 @@ enum {
     DK_ROW_F_DISTRICT = 1u << 5,  /* the Music page's district rows: same staging, a stage per row */
     DK_ROW_F_MAP    = 1u << 1,  /* a district jump: picked from the list, never cycled into */
     DK_ROW_F_TPGATE = 1u << 2,  /* enabled() is the teleport-ready query, shared by its rows */
+    DK_ROW_F_NEXTSTART = 1u << 6,  /* takes hold from the next start; on a SECTION it covers its rows */
 };
 
 const DkPage *dk_menu_pages(int *count);
@@ -78,6 +80,9 @@ const char *dk_menu_modal_title(void);
 const char *dk_menu_modal_body(void);
 void dk_menu_modal_confirm(void);
 void dk_menu_modal_cancel(void);
+/* The menu look the Display page's MENU LOOK row picks: 0 CLASSIC,
+ * 1 GRAFFITI. Cheap (one getenv), sampled once a frame. */
+int  dk_menu_look(void);
 
 /* The ImGui front-end's one frame: consume the latched pad bitmask
  * (DK_MENU_* bits, nv2a_dk_menu.h), build the menu and record it

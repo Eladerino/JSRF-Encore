@@ -121,6 +121,15 @@
 
 extern ptrdiff_t xbox_GetMemoryOffset(void);
 
+/* The widescreen mode (nv2a_host_api_dk.c): present() reads the latched
+ * three-way state, so the fill and the un-squeeze never both apply. */
+extern int nv2a_widescreen(void);
+extern int nv2a_wide_stretch(void);
+extern int nv2a_wide_scene(void);
+extern float nv2a_wide_squeeze(void);
+extern int nv2a_ws_true_wide(void);
+extern int nv2a_ws_hud_on(void);
+
 /* ── The device, the queue, command memory ─────────────────────────── */
 
 #define DK_FRAMES        3              /* frames the CPU may run ahead */
@@ -458,6 +467,35 @@ static void flush_if_low(void)
 static uint32_t s_cap_period = ~0u, s_caps, s_cap_draws;
 static int      s_cap;
 
+/* ---- true-wide spray-can anchor -----------------------------------------
+ * The can is the one HUD-sheet fixed-function quad the guest HUD moves
+ * never reach. In true wide with the HUD at the edges it gets the same
+ * right-edge anchor health/gauge and the spray digits get; with the
+ * HUD in the middle it does not move alone. Counters are the only
+ * residue: one line at most every 300 frames, and only while HUD
+ * candidates are being drawn. The attr-9 ring layout below is stashed
+ * by the extents walk for those candidates only. */
+static struct { const uint8_t *base; uint32_t stride, sz, type; int ok; }
+    s_ws_attr9;
+static uint32_t s_ws_can_hits, s_ws_can_near, s_ws_keep_flat;
+static uint32_t s_ws_keep_stencil, s_ws_keep_frame;
+static uint32_t s_ws_log_frame = 0xFFFFFFFFu;
+static uint32_t s_ws_near_prim, s_ws_near_v, s_ws_near_i;
+static float    s_ws_near_uv[4];
+static int      s_ws_near_uv_ok;
+static int      s_ws_hud_sheet_seen;
+static uint32_t s_ws_boost_tagged, s_ws_boost_moved, s_ws_boost_log_frame = 0xFFFFFFFFu;
+static struct { uint32_t xf, prim, v, i, tex, hud; int keep, texed; } s_ws_boost_sig[16];
+static uint32_t s_ws_boost_nsig, s_ws_boost_sig_overflow;
+static uint32_t s_ws_keep_haze, s_ws_keep_blur, s_ws_rt_unkept;
+static struct { uint32_t xf, prim, v, i, cx0, cw, sten, blend, tag, rt[4];
+                int flat, boxok, depth, decision, box[4]; } s_ws_rt_sig[48];
+static uint32_t s_ws_rt_nsig, s_ws_rt_sig_overflow;
+static uint32_t s_ws_fx_draws[2], s_ws_fx_squeezed[2], s_ws_fx_kept[2];
+static struct { uint32_t target, xf, prim, cx0, cw, cy0, ch, sten, blend, tag, rt[4];
+                int flat, depth, texed, decision; } s_ws_fx_sig[96];
+static uint32_t s_ws_fx_nsig, s_ws_fx_sig_overflow;
+
 /* GPU time per render target: a timestamp each time the target changes
  * (bind_targets), in the timestamp block after the frame ones, so a frame
  * whose GPU time is over RECOMP_DK_GPU_SLOW_MS (default 16; 0 = off) gets a
@@ -675,6 +713,7 @@ typedef struct {                        /* VsDraw, std140 */
     float    fogp[4];                   /* SET_FOG_PARAMS 0, 1 */
     uint32_t fogm[4];                   /* FOG_ENABLE, FOG_MODE, FOG_GEN_MODE */
     float    fogpl[4];                  /* SET_FOG_PLANE */
+    float    wide[4];                   /* true-wide clip-x transform: k, a, 0, 0 */
 } UboVsDraw;
 _Static_assert(sizeof(UboVsDraw) <= UBO_VSD_SZ, "VsDraw fits its slot");
 
@@ -710,6 +749,7 @@ static UboVsDraw s_sh_vsd;
 static UboFsDraw s_sh_fsd;
 static uint32_t  s_prog_gen_pushed, s_const_gen_pushed, s_prog_versions;
 static uint32_t  s_prog_lo, s_prog_hi, s_prog_writes_c;
+static uint32_t  s_prog_inputs;         /* the program's inputs-read mask (0: none) */
 /* The pack's shaders for the current program and combiners (NULL: the
  * ubershader), and what is bound. */
 static const DkShader *s_vs_spec, *s_fs_spec, *s_cur_vs, *s_cur_fs;
@@ -2114,7 +2154,7 @@ static void rescale_all(void)
 /* ── Textures ──────────────────────────────────────────────────────── */
 
 typedef struct {
-    uint32_t va, color, w, h, pitch, hash, used, checked;
+    uint32_t va, color, w, h, pitch, hash, content, used, checked;
     uint32_t levels;                    /* mip levels in the image */
     uint32_t bytes;                     /* guest bytes it was made from, from va */
     uint32_t desc;                      /* image descriptor */
@@ -2205,6 +2245,69 @@ static uint32_t bytes_hash(uint32_t va, uint32_t bytes)
     }
     memcpy(&i, mem + bytes - 4, 4);
     return (h ^ i) * 16777619u;
+}
+
+/* A 64-bit hash of n bytes, four lanes wide (xxHash64's round): a few GB/s,
+ * which is what makes checking the source of every kept draw affordable.
+ * The GL renderer's vc_hash (nv2a_gl.c), non-aarch64 variant, ported
+ * verbatim so the value is deterministic across platforms: the GL build's
+ * aarch64 path folds the bytes through the CRC32 instructions instead, and
+ * the two hashes never have to agree with each other. The NV2A_HASH_WIDE
+ * branch (a wider hash past NV2A_HASH_MIN bytes, nv2a_hash.h) is not
+ * ported: the plain round is the specified one, and the value must be the
+ * same for a texture of any size. Seed in, 64-bit value out, chaining
+ * through the seed, so one row's hash seeds the next. */
+static uint64_t vc_rotl64(uint64_t x, int r) { return (x << r) | (x >> (64 - r)); }
+
+static uint64_t vc_hash(const void *data, size_t n, uint64_t seed)
+{
+    const uint64_t P1 = 0x9E3779B185EBCA87ull, P2 = 0xC2B2AE3D27D4EB4Full,
+                   P3 = 0x165667B19E3779F9ull;
+    const uint8_t *p = (const uint8_t *)data;
+    uint64_t a = seed + P1 + P2, b = seed + P2, c = seed, d = seed - P1, h, w;
+    size_t len = n;
+    while (n >= 32) {
+        uint64_t w0, w1, w2, w3;
+        memcpy(&w0, p, 8); memcpy(&w1, p + 8, 8);
+        memcpy(&w2, p + 16, 8); memcpy(&w3, p + 24, 8);
+        a = vc_rotl64(a + w0 * P2, 31) * P1;
+        b = vc_rotl64(b + w1 * P2, 31) * P1;
+        c = vc_rotl64(c + w2 * P2, 31) * P1;
+        d = vc_rotl64(d + w3 * P2, 31) * P1;
+        p += 32; n -= 32;
+    }
+    h = vc_rotl64(a, 1) + vc_rotl64(b, 7) + vc_rotl64(c, 12) + vc_rotl64(d, 18)
+      + (uint64_t)len;
+    while (n >= 8) {
+        memcpy(&w, p, 8);
+        h ^= vc_rotl64(w * P2, 31) * P1;
+        h = vc_rotl64(h, 27) * P1 + P3;
+        p += 8; n -= 8;
+    }
+    while (n) { h ^= (uint64_t)(*p++) * P3; h = vc_rotl64(h, 11) * P1; n--; }
+    h ^= h >> 33; h *= P2; h ^= h >> 29; h *= P3; h ^= h >> 32;
+    return h;
+}
+
+/* Every byte a texture's decode reads -- row by row at the pitch for a
+ * linear one -- hashed as the vertex cache hashes its sources (GL
+ * nv2a_gl.c tex_content). Unlike DkTex.hash (a ~250-word sample), this
+ * covers the whole level-0 guest image, so it identifies a sheet: the
+ * HUD sheet's content hash is what the can anchor tests.
+ * Guest bytes, not decoded RGBA, so the value does not depend on the
+ * decoder; for DXT the bytes are the compressed blocks. Seeded with the
+ * format code; folded at the end. Level 0 only: the mip chain is not
+ * hashed, as in GL. */
+static uint32_t tex_content(uint32_t color, uint32_t height, uint32_t pitch,
+                            const uint8_t *src, uint32_t bytes)
+{
+    int lin = tex_size_from_format(color) == 0;
+    uint32_t rows = lin ? height : 1, row = bytes / rows, i;
+    uint64_t h = color;
+    if (!(lin && pitch)) pitch = row;
+    for (i = 0; i < rows; i++)
+        h = vc_hash(src + (size_t)i * pitch, row, h);
+    return (uint32_t)(h ^ (h >> 32));
 }
 
 static uint32_t tex_bytes(uint32_t color, uint32_t w, uint32_t h, uint32_t pitch)
@@ -2414,6 +2517,16 @@ static void tex_upload(DkTex *t, const void *src, uint32_t bytes, uint32_t row, 
  * which only errs towards "may be 0". */
 static uint8_t s_tex_amin;              /* the texture tex_get last returned */
 static uint8_t s_stage_amin[4];         /* each bound stage's (bind_stage) */
+static uint32_t s_tex_content;          /* the texture tex_get last returned */
+static uint32_t s_stage_content[4];     /* each bound stage's (bind_stage) */
+static uint32_t s_stage_rt[4];          /* the stage samples a render target */
+static uint32_t s_stage_rt_w[4];        /* that render target's size (bind_stage):
+                                         * the squeeze keep rules and RT census
+                                         * name the frame and the boost FX
+                                         * targets by size, stage and mode */
+static uint32_t s_stage_rt_h[4];
+static uint32_t s_stage_hud[4];         /* the stage's texture is the HUD sheet */
+static uint32_t s_stage_tex[4];         /* a real (non-target) texture is bound */
 
 static uint8_t amin_class(uint32_t a)   /* 0..255 */
 {
@@ -2480,6 +2593,7 @@ static uint32_t tex_get(uint32_t va, uint32_t color, uint32_t w, uint32_t h, uin
     Nv2aTexture nt;
 
     s_tex_amin = 0;
+    s_tex_content = 0;
 
     for (i = s_tex_head[tex_bucket(va, color, w, h)]; i; i = s_tex_next[i - 1]) {
         DkTex *c = &s_tex[i - 1];
@@ -2500,6 +2614,7 @@ static uint32_t tex_get(uint32_t va, uint32_t color, uint32_t w, uint32_t h, uin
         if (t->checked == s_frames) {
             t->used = s_frames;
             s_tex_amin = t->amin;
+            s_tex_content = t->content;
             return t->desc;
         }
         /* Not a paletted one: a palette animates on its own. */
@@ -2509,6 +2624,7 @@ static uint32_t tex_get(uint32_t va, uint32_t color, uint32_t w, uint32_t h, uin
             t->used = s_frames;
             s_st.checks_skipped++;
             s_tex_amin = t->amin;
+            s_tex_content = t->content;
             return t->desc;
         }
     }
@@ -2529,6 +2645,7 @@ static uint32_t tex_get(uint32_t va, uint32_t color, uint32_t w, uint32_t h, uin
         if (t->same < TEX_SETTLED)
             t->same++;
         s_tex_amin = t->amin;
+        s_tex_content = t->content;
         return t->desc;
     }
     if (t) {
@@ -2553,10 +2670,18 @@ static uint32_t tex_get(uint32_t va, uint32_t color, uint32_t w, uint32_t h, uin
     t->va = va; t->color = color; t->w = w; t->h = h; t->pitch = pitch;
     t->levels = levels; t->bytes = bytes;
     t->hash = hash; t->used = t->checked = s_frames;
+    /* The content hash identifies the HUD sheet and nothing else, so
+     * it is computed only for its shape (256x256 DXT3) and only in
+     * true wide: 4:3 and stretch uploads never pay a whole-image
+     * hash. Level 0's guest bytes, the compressed blocks. */
+    t->content = (nv2a_ws_true_wide() && w == 256 && h == 256 && color == 0x0E)
+               ? tex_content(color, h, pitch, mem + va, tex_bytes(color, w, h, 0))
+               : 0;
     s_tex_made++;
     if (s_trace)
-        fprintf(stderr, "  [DK] texture 0x%08X format 0x%02X %ux%u pitch %u, %u levels\n",
-                va, color, w, h, pitch, levels);
+        fprintf(stderr, "  [DK] texture 0x%08X format 0x%02X %ux%u pitch %u, %u levels,"
+                        " content %08X\n",
+                va, color, w, h, pitch, levels, t->content);
 
     if (color == 0x0C || color == 0x0E || color == 0x0F) {
         /* DXT: the GPU samples it as it is (BC1/2/3), no decode. */
@@ -2626,6 +2751,7 @@ static uint32_t tex_get(uint32_t va, uint32_t color, uint32_t w, uint32_t h, uin
             if (s_trace)
                 fprintf(stderr, "  [DK] texture 0x%08X format 0x%02X not decodable\n", va, color);
             t->desc = DESC_DUMMY;
+            t->content = 0;             /* the stand-in has no content */
             t->off = t->size = 0;
             t->live = 1;
             tex_index_add(t);
@@ -2638,6 +2764,7 @@ static uint32_t tex_get(uint32_t va, uint32_t color, uint32_t w, uint32_t h, uin
     t->live = 1;
     tex_index_add(t);
     s_tex_amin = t->amin;
+    s_tex_content = t->content;
     return t->desc;
 }
 
@@ -2736,6 +2863,125 @@ static void rt_scale(uint32_t w, uint32_t h, const DkSurf *s, float scale[2])
 
 static int s_rt_barrier;                /* a sampled surface was drawn into */
 
+/* The HUD sheet, by content: a 256x256 DXT3 texture whose tex_content
+ * is WIDE_HUD_SHEET (verified on hardware). RECOMP_WIDE_HUD_SHEET
+ * replaces it: a hex content hash, or @<hexaddr> for address mode.
+ * Latched once. A hit logs once, so a silent miss (a patched sheet, a
+ * wrong override) is visible as the absence of that line plus the
+ * not-seen line the squeeze prints; there is no saturating census. */
+#ifndef WIDE_HUD_SHEET
+#define WIDE_HUD_SHEET 0x35732389u
+#endif
+static int      wide_hud_sheet_mode = -1;   /* -1 unread, 0 hash, 1 address */
+static uint32_t wide_hud_sheet_want;
+
+static int wide_hud_sheet(uint32_t va, uint32_t w, uint32_t h, uint32_t color,
+                          uint32_t content)
+{
+    int hit;
+    if (w != 256 || h != 256 || color != 0x0E)
+        return 0;
+    if (wide_hud_sheet_mode < 0) {
+        const char *v = getenv("RECOMP_WIDE_HUD_SHEET");
+        wide_hud_sheet_mode = (v && v[0] == '@') ? 1 : 0;
+        wide_hud_sheet_want = (v && *v) ? (uint32_t)strtoul(v + wide_hud_sheet_mode, NULL, 16)
+                                        : WIDE_HUD_SHEET;
+    }
+    hit = wide_hud_sheet_mode ? va == wide_hud_sheet_want
+                              : (content != 0 && content == wide_hud_sheet_want);
+    if (hit && !s_ws_hud_sheet_seen) {
+        s_ws_hud_sheet_seen = 1;
+        fprintf(stderr, "[WS] HUD sheet seen (content %08X)\n", content);
+    }
+    return hit;
+}
+
+/* Split screen: the renderer notes a 320-wide view clip (see
+ * surface_scissor). True wide does not claim split screen: while a
+ * split clip was seen within the last 200 ms the squeeze and the
+ * scissor are identity, the guest HUD/can/digits moves are off and
+ * the presenter letterboxes, so split is shown 4:3 rather than as
+ * four different answers in one frame. Culling stays widened (extra
+ * work clipped by the views, not a shape change), and the frame in
+ * which a split clip is first noted may already hold squeezed draws.
+ * The same cross-thread shape as the wide scene flag (volatile, no
+ * lock); split state persists across many frames while it runs. */
+static volatile uint64_t s_ws_split_ticks;
+static volatile int s_ws_split_seen;
+
+void nv2a_ws_note_split(void)
+{
+    s_ws_split_ticks = armGetSystemTick();
+    if (!s_ws_split_seen) {
+        s_ws_split_seen = 1;
+        fprintf(stderr, "[WS] split screen: shown 4:3 in true wide\n");
+    }
+}
+
+int nv2a_ws_split(void)
+{
+    return s_ws_split_seen
+        && (armGetSystemTick() - s_ws_split_ticks) < armGetSystemTickFreq() / 5;
+}
+
+/* True wide's frame-global factor: the shape factor in a live wide
+ * scene, else 1 (identity). Only a 640x480 clip ever squeezes. */
+static float ws_k_for_surface(uint32_t w, uint32_t h)
+{
+    if (w != 640 || h != 480 || !nv2a_wide_scene() || nv2a_ws_split())
+        return 1.0f;
+    return nv2a_wide_squeeze();
+}
+
+/* Boost FX kill switch and target identity. RECOMP_WS_FX_FULL=0
+ * restores the 640-only paste rule and leaves the small targets
+ * identity, as before the FX work. The target is the bound colour
+ * surface found by guest address (surf_bind ran before any caller),
+ * never b->surface.width/height: those are the surface CLIP size
+ * (current_surface), so a clip can never name a target. Only the
+ * two proven boost targets qualify. Character select (the 512
+ * preview), VS setup and graffiti select are held 4:3, so a live
+ * wide scene never reaches here for them; split returns first. */
+static int ws_fx_full(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("RECOMP_WS_FX_FULL");
+                  on = !(e && e[0] == '0'); }
+    return on;
+}
+static uint32_t ws_fx_target(const Nv2aRawBatch *b)
+{
+    const DkSurf *t = surf_find(b->color_va);
+    if (!t || !ws_fx_full())
+        return 0;
+    return (t->w == 128 && t->h == 128) || (t->w == 512 && t->h == 512)
+         ? t->w : 0;
+}
+
+/* Wide: does this draw need its attr-0 box measured? Only the flat
+ * full-width keep rule reads it, so only flat draws (pre-transformed,
+ * or the pass-through program) on a 640x480 clip in a live wide scene
+ * pay the walk. The program mask is already pushed for xf 2 by here. */
+static int wide_need_box(const Nv2aRawBatch *b)
+{
+    if (!nv2a_wide_scene() || nv2a_ws_split())
+        return 0;
+    if ((b->surface.width != 640 || b->surface.height != 480) && !ws_fx_target(b))
+        return 0;
+    return b->xform == 0 || (b->xform == 2 && s_prog_inputs == 0x1F9B);
+}
+
+/* Spray-can candidates: HUD-sheet (stage 0 content-hash flag)
+ * fixed-function draws in a live wide scene on the 640x480 screen,
+ * with the HUD at the edges. Stage binding runs before upload_draw,
+ * so the flag is this draw's. */
+static int ws_hud_xf1(const Nv2aRawBatch *b)
+{
+    return nv2a_wide_scene() && !nv2a_ws_split() && nv2a_ws_hud_on()
+        && b->surface.width == 640 && b->surface.height == 480
+        && b->xform == 1 && s_stage_hud[0];
+}
+
 /* Stage i's texture handle and texcoord scale, from the method shadow. */
 static DkResHandle bind_stage(const Nv2aRawBatch *b, int i, float scale[2])
 {
@@ -2749,6 +2995,12 @@ static DkResHandle bind_stage(const Nv2aRawBatch *b, int i, float scale[2])
 
     scale[0] = scale[1] = 1.0f;
     s_stage_amin[i] = 2;                /* the stand-in is (0, 0, 0, 1) */
+    s_stage_content[i] = 0;
+    s_stage_rt[i] = 0;
+    s_stage_rt_w[i] = 0;
+    s_stage_rt_h[i] = 0;
+    s_stage_hud[i] = 0;
+    s_stage_tex[i] = 0;
     if (!(control0 & 0x40000000u) || !regs[base] || !b->tex_va[i])
         return dkMakeTextureHandle(DESC_DUMMY, 0);
     va = b->tex_va[i];
@@ -2797,10 +3049,18 @@ static DkResHandle bind_stage(const Nv2aRawBatch *b, int i, float scale[2])
         rt->used = s_frames;
         desc = DESC_SURF0 + (uint32_t)(rt - s_surf);
         s_stage_amin[i] = 0;            /* whatever was drawn there */
+        s_stage_content[i] = 0;
+        s_stage_rt[i] = 1;
+        s_stage_rt_w[i] = rt->w;
+        s_stage_rt_h[i] = rt->h;
     } else {
         desc = tex_get(va, color, w, h, pitch, tex_levels(color, format, w, h, pitch),
                        regs[base + 8], b->pal_va[i]);
         s_stage_amin[i] = desc == DESC_DUMMY ? 2 : s_tex_amin;
+        s_stage_content[i] = desc == DESC_DUMMY ? 0 : s_tex_content;
+        s_stage_tex[i] = desc != DESC_DUMMY;
+        if (i == 0 && desc != DESC_DUMMY)
+            s_stage_hud[i] = wide_hud_sheet(va, w, h, color, s_tex_content);
     }
     /* Clamped to the border colour on an axis: that colour is sampled too. */
     {
@@ -3433,9 +3693,22 @@ static void dk_menu_apply_pending(void)
 int dk_ui_fb_w(void) { return (int)s_fb_w; }
 int dk_ui_fb_h(void) { return (int)s_fb_h; }
 
-/* Widescreen fill: the presenter fills the screen with the picture
- * while widescreen is on (see present()); the mode's state lives in
- * the host API (nv2a_host_api_dk.c) since the stretch merge. */
+/* The picture rect present() last blitted to (x, y, w, h): the full
+ * framebuffer under stretch or true wide, the pillarboxed picture
+ * in 4:3 or on a scene the guest kept 4:3. The redrawn HUD anchors to this, never to the bars. */
+static int s_pic[4];
+void dk_ui_pic_rect(int *r)
+{
+    if (s_pic[2] > 0 && s_pic[3] > 0) { memcpy(r, s_pic, sizeof s_pic); return; }
+    r[0] = 0; r[1] = 0; r[2] = (int)s_fb_w; r[3] = (int)s_fb_h;
+}
+
+/* Widescreen: three modes in present() (see below), all through the
+ * host API's latched state (nv2a_host_api_dk.c). 4:3 letterboxes; stretch
+ * fills the screen with the untouched 4:3 picture; true wide un-squeezes
+ * the frame the guest widened. The un-squeeze keys off nv2a_wide_scene()
+ * -- widescreen on, stretch off, and the scene one the game side widened --
+ * so the title screen, which the guest keeps 4:3, stays pillarboxed. */
 
 /* ── Post-processing (build J): the CRT FILTER and VIGNETTE rows ──
  * Two stepped looks on the Graphics page, applied by a final pass in
@@ -3849,6 +4122,17 @@ static void present(int show_loading)
         DkImageRect src = { 0, 0, 0, s->pw, s->ph, 1 }, dst;
         float lw = (float)s->w / (float)s->aa_sx, lh = (float)s->h / (float)s->aa_sy;
         float scale, fw = (float)s_fb_w, fh = (float)s_fb_h;
+#if defined(XBOXRECOMP_DK_MENU)
+        /* True wide: the guest widened the camera, so the 640x480 frame
+         * holds the wide view squeezed -- un-squeeze it to 16:9 before
+         * the letterbox math, so the picture fills the screen at its
+         * widened shape. Keyed off the latched wide scene, never off
+         * xbox_video_widescreen(), so the fill below and the un-squeeze
+         * never both apply, and a scene the guest kept 4:3 (the title)
+         * is letterboxed, not un-squeezed. */
+        if (nv2a_wide_scene() && !nv2a_ws_split() && lw < lh * 1.5f)
+            lw = lh * 16.0f / 9.0f;
+#endif
         scale = fw / lw < fh / lh ? fw / lw : fh / lh;
         dst.width = (uint32_t)(lw * scale + 0.5f);
         dst.height = (uint32_t)(lh * scale + 0.5f);
@@ -3859,10 +4143,12 @@ static void present(int show_loading)
         dst.z = 0;
         dst.depth = 1;
 #if defined(XBOXRECOMP_DK_MENU)
-        if (xbox_video_widescreen()) {  /* widescreen: fill the screen, no letterbox */
+        if (xbox_video_widescreen() && nv2a_wide_stretch()) {  /* stretch: fill the screen, no letterbox */
             dst.width = s_fb_w; dst.height = s_fb_h; dst.x = 0; dst.y = 0;
         }
 #endif
+        s_pic[0] = (int)dst.x; s_pic[1] = (int)dst.y;
+        s_pic[2] = (int)dst.width; s_pic[3] = (int)dst.height;
         dkCmdBufClearColorFloat(s_cmd, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 1.0f);
 #if defined(XBOXRECOMP_DK_MENU)
         /* Build J's post pass, when a Graphics step asks for it: the
@@ -4090,6 +4376,7 @@ static void vp_push_program(const Nv2aRawBatch *b)
         s_prog_lo = s_prog_hi = 0;
         s_vs_spec = NULL;
         s_vs_key = 0;
+        s_prog_inputs = 0;
         return;
     }
     for (pc = lo; pc < end; pc++) {
@@ -4106,6 +4393,24 @@ static void vp_push_program(const Nv2aRawBatch *b)
     s_prog_lo = lo;
     s_prog_hi = hi;
     s_prog_writes_c = (uint32_t)writes_c;
+    /* The program's inputs-read mask (GL g_pcache[].inputs): for each
+     * decoded slot, each operand whose mux reads a vertex input (mux 2)
+     * sets the bit of the input it reads -- vin in y bits 15:12, the
+     * A/B/C muxes in x bits 9:8 / 11:10 / 13:12 (nv2a_vs.glsl's decode
+     * comment). Cached per program version with the key: the decode
+     * already runs here once per version, so the scan is free per draw.
+     * The flat test reads it. The
+     * flat pass-through program reads 0x1F9B. */
+    {
+        uint32_t mask = 0, q;
+        for (q = lo; q < hi; q++) {
+            uint32_t vin = (dec[q][1] >> 12) & 15u;
+            if (((dec[q][0] >> 8) & 3u) == 2u) mask |= 1u << vin;
+            if (((dec[q][0] >> 10) & 3u) == 2u) mask |= 1u << vin;
+            if (((dec[q][0] >> 12) & 3u) == 2u) mask |= 1u << vin;
+        }
+        s_prog_inputs = mask;
+    }
     {
         uint64_t key = dk_vs_key(lo, hi - lo, b->vp_program);
         s_vs_key = key;
@@ -4293,6 +4598,45 @@ static void surface_scissor(const uint32_t *r, const DkSurf *s, uint32_t sc[4])
     if (y1 > s->h) y1 = s->h;
     if (x1 <= x0 || y1 <= y0)
         x0 = y0 = 0, x1 = s->w, y1 = s->h;
+    if (s->w == 640 && s->h == 480) {
+        /* Squeeze mode (design §4.3): the clip rect squeezes with the
+         * geometry, about the same centre, so a clipped 2D draw does not
+         * show past its box. X only (k is an x-only transform); y is
+         * untouched. The centre is the clip rect's own middle -- the
+         * view's middle (320 for a full screen, 160/480 for a split
+         * view) -- never the drawn box's: a 2D draw clipped to a sub-box
+         * squeezes about the screen's middle (the v304 rule). The
+         * DkRState cache keys on the whole state including sc
+         * (apply_state, below), so a k-change re-applies the scissor;
+         * no separate invalidation is needed (open check O5, closed by
+         * construction). */
+        float k = ws_k_for_surface(s->w, s->h);
+        /* True wide: a clip covering the whole surface
+         * width is not squeezed. Squeezed, it scissored every full-screen
+         * draw to the middle 480 px, so the widened world past the 4:3
+         * edges was cut and the frame showed black side bars inside the
+         * un-squeezed present (the "stuck pillarbox"). Sub-box clips still
+         * squeeze about their centre, as designed. */
+        if (k != 1.0f && x0 == 0 && x1 == s->w)
+            k = 1.0f;
+        if (k != 1.0f) {
+            float c = 0.5f * (float)(x0 + x1);
+            float fx0 = c + ((float)x0 - c) * k, fx1 = c + ((float)x1 - c) * k;
+            if (fx0 < 0.0f) fx0 = 0.0f;
+            if (fx1 > (float)s->w) fx1 = (float)s->w;
+            x0 = (uint32_t)(fx0 + 0.5f);
+            x1 = (uint32_t)(fx1 + 0.5f);
+            if (x1 <= x0)
+                x0 = 0, x1 = s->w;
+        }
+        /* Split screen: a 320-wide clip is one player's view
+         * (320x480, or 320x240 with three or four players). Noted
+         * even while split already holds, so the 200 ms window is
+         * refreshed by the clips themselves. */
+        if (nv2a_wide_scene() && (r[0x200 / 4] >> 16) == 320
+            && ((r[0x204 / 4] >> 16) == 480 || (r[0x204 / 4] >> 16) == 240))
+            nv2a_ws_note_split();
+    }
     phys_rect(s, x0, y0, x1, y1, sc);
 }
 
@@ -4574,6 +4918,94 @@ static DkVtxAttribSize vsize(uint32_t bits, uint32_t n)
     return bits == 32 ? s32[n - 1] : bits == 16 ? s16[n - 1] : s8[n - 1];
 }
 
+/* Attr-0 extents for the flat keep rule, measured in upload_draw()
+ * from the ring copy (the renderer's own memory, never guest RAM from
+ * the renderer thread), plus the attr-9 layout for a spray-can
+ * candidate. Called only for those two candidate sets. */
+static float s_ws_box[6];               /* xlo xhi ylo yhi zlo zhi */
+static int   s_ws_box_ok;
+static void ws_extents(const Nv2aRawBatch *b, const uint8_t *dst,
+                             uint32_t pack_at, uint32_t np, const uint32_t *slot,
+                             const VRun *run, const int *of_run)
+{
+    uint32_t nv = b->vertex_count, v, sz;
+    float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+    const uint8_t *base;
+    uint32_t stride;
+    s_ws_box_ok = 0;
+    if (!nv)
+        return;
+    if (ws_hud_xf1(b)) {
+        /* Attr 9 (texcoord 0) ring layout, cleared first: a stale
+         * layout must never answer for this draw. */
+        memset(&s_ws_attr9, 0, sizeof s_ws_attr9);
+        if (b->attr_present & (1u << 9)) {
+            if (b->attr_direct & (1u << 9)) {
+                if (b->direct[9].ptr) {
+                    s_ws_attr9.base = dst + run[of_run[9]].at
+                        + (uint32_t)(b->direct[9].ptr - run[of_run[9]].lo);
+                    s_ws_attr9.stride = b->direct[9].stride;
+                    s_ws_attr9.sz = b->direct[9].size;
+                    s_ws_attr9.type = b->direct[9].type;
+                    s_ws_attr9.ok = 1;
+                }
+            } else {
+                uint32_t k;
+                for (k = 0; k < np && slot[k] != 9; k++)
+                    ;
+                if (k < np) {
+                    s_ws_attr9.base = dst + pack_at + (size_t)k * 16;
+                    s_ws_attr9.stride = np * 16;
+                    s_ws_attr9.sz = 4;
+                    s_ws_attr9.type = 2;
+                    s_ws_attr9.ok = 1;
+                }
+            }
+        }
+    }
+    if (!wide_need_box(b))
+        return;                     /* a can candidate needs no attr-0 walk */
+    if (!(b->attr_present & 1u)) {
+        /* No array: every vertex reads the constant attribute. */
+        s_ws_box[0] = s_ws_box[1] = b->attr_const[0][0];
+        s_ws_box[2] = s_ws_box[3] = b->attr_const[0][1];
+        s_ws_box[4] = s_ws_box[5] = b->attr_const[0][2];
+        s_ws_box_ok = 1;
+        return;
+    }
+    if (b->attr_direct & 1u) {
+        if (b->direct[0].type != 2 || !b->direct[0].ptr)
+            return;                     /* short/unorm positions: not read here */
+        base = dst + run[of_run[0]].at + (uint32_t)(b->direct[0].ptr - run[of_run[0]].lo);
+        stride = b->direct[0].stride;
+        sz = b->direct[0].size;
+    } else {
+        uint32_t k;
+        for (k = 0; k < np && slot[k] != 0; k++)
+            ;
+        if (k >= np)
+            return;
+        base = dst + pack_at + (size_t)k * 16;
+        stride = np * 16;
+        sz = 4;
+    }
+    if (sz < 1) sz = 1;
+    if (sz > 4) sz = 4;
+    for (v = 0; v < nv; v++) {
+        const float *f = (const float *)(base + (size_t)v * stride);
+        float p[3] = { f[0], sz > 1 ? f[1] : 0.0f, sz > 2 ? f[2] : 0.0f };
+        int c;
+        for (c = 0; c < 3; c++) {
+            if (p[c] < lo[c]) lo[c] = p[c];
+            if (p[c] > hi[c]) hi[c] = p[c];
+        }
+    }
+    s_ws_box[0] = lo[0]; s_ws_box[1] = hi[0];
+    s_ws_box[2] = lo[1]; s_ws_box[3] = hi[1];
+    s_ws_box[4] = lo[2]; s_ws_box[5] = hi[2];
+    s_ws_box_ok = 1;
+}
+
 /* Vertex and index data for one draw, in one data allocation, and the
  * attribute/buffer state that reads it. Returns the index count, 0 to skip. */
 static uint32_t upload_draw(const Nv2aRawBatch *b, DkIdxFormat *ifmt)
@@ -4672,6 +5104,10 @@ static uint32_t upload_draw(const Nv2aRawBatch *b, DkIdxFormat *ifmt)
         }
     }
     s_st.t_copy += armGetSystemTick() - t_copy0;
+    /* Candidate extents only: a flat keep-rule draw or a spray-can
+     * candidate in a wide scene. Other draws never pay for it. */
+    if (wide_need_box(b) || ws_hud_xf1(b))
+        ws_extents(b, dst, pack_at, np, slot, run, of_run);
 
     /* One buffer binding per attribute, so a big stride or offset never
      * meets the attribute state's 14-bit offset. */
@@ -4997,6 +5433,49 @@ static void cap_draw(const Nv2aRawBatch *b, const uint32_t *r, const DkSurf *s,
 #undef CAP
 }
 
+/* Vertex v's texcoord 0 from the ring copy, as the GPU attribute
+ * state reads it. 0 when the layout or type is not one this reads. */
+static int ws_attr9_read(const Nv2aRawBatch *b, uint32_t v, float out[4])
+{
+    const uint8_t *p;
+    uint32_t i, sz;
+    out[0] = out[1] = out[2] = 0.0f;
+    out[3] = 1.0f;
+    if (!(b->attr_present & (1u << 9))) {
+        memcpy(out, b->attr_const[9], 16);
+        return 1;
+    }
+    if (!s_ws_attr9.ok)
+        return 0;
+    p = s_ws_attr9.base + (size_t)v * s_ws_attr9.stride;
+    sz = s_ws_attr9.sz;
+    if (sz < 1) sz = 1;
+    if (sz > 4) sz = 4;
+    switch (s_ws_attr9.type) {
+    case 2:
+        memcpy(out, p, sz * 4);
+        return 1;
+    case 0:                                     /* D3DCOLOR, BGRA unorm */
+        out[0] = p[2] / 255.0f; out[1] = p[1] / 255.0f;
+        out[2] = p[0] / 255.0f; out[3] = p[3] / 255.0f;
+        return 1;
+    case 4:
+        for (i = 0; i < sz; i++) out[i] = p[i] / 255.0f;
+        return 1;
+    case 1:
+    case 5:
+        for (i = 0; i < sz; i++) {
+            int16_t h;
+            memcpy(&h, p + i * 2, 2);
+            out[i] = s_ws_attr9.type == 1
+                   ? (h < -32767 ? -1.0f : h / 32767.0f) : (float)h;
+        }
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 /* RECOMP_DK_DRAWSYNC=1 (=<n>: from n seconds after the renderer starts):
  * every draw submitted and waited for on its own, so that when the GPU
  * rejects or faults on something, the draw it was set up with is named --
@@ -5298,6 +5777,339 @@ static uint32_t fs_memo_slot(const uint32_t *k)
     return (h ^ (h >> 16)) & (FS_MEMO - 1);
 }
 
+/* True wide's per-draw u_wide: a draw on a 640x480 clip is squeezed
+ * by k about centre c (NDC), so the wide view is held squeezed in the
+ * surface and present() un-squeezes it. One (k, a) per draw, one
+ * writer. The keep rules below hold some layers at k=1; their reason
+ * counters ride the can line, and shadows are not claimed graded.
+ *
+ *   k = nv2a_wide_squeeze() in a live wide scene, else 1.
+ *   c = the squeeze centre in NDC, from the current surface-clip rect
+ *       (r[0x200/4]: the view's middle -- 0 for a full-screen view,
+ *       -0.5/+0.5 for split-screen views); a = c * (1 - k).
+ *
+ * The keep rules (a layer kept full-width, k = 1): a flat untextured
+ * quad across the whole width; a stencil-tested draw (its stencil mask
+ * is in screen space); a draw sampling the frame already drawn (and
+ * squeezed); the boost haze (stage 1, a 128x128 target, bump mode 6)
+ * and flat boost-blur copies (stage 0, a 512x512 target, mode 1).
+ * A non-RT camera quad, if one exists, is still uncovered and the RT
+ * census below cannot see it. */
+static void ws_squeeze_set(const Nv2aRawBatch *b, const uint32_t *r, UboVsDraw *vd, int has_depth, int texed)
+{
+    float s = nv2a_wide_squeeze();
+    float k = s, a = 0.0f;
+    uint32_t clip = r[0x200 / 4];
+    uint32_t cx0 = clip & 0xFFFFu, cw = clip >> 16;
+    float c_ndc, nxlo = 0.0f, nxhi = 0.0f;
+    int flat = 0, keep = 0, i, decision = 0, screen;
+    uint32_t fx = 0, tw = 640;
+    static int said_on;
+
+    vd->wide[0] = 1.0f; vd->wide[1] = 0.0f; vd->wide[2] = 0.0f; vd->wide[3] = 0.0f;
+    if (!nv2a_wide_scene() || nv2a_ws_split())
+        return;
+    /* The 640x480 screen, and the boost FX targets (128x128 haze,
+     * 512x512 blur), squeeze by the SAME per-draw rules. Hardware
+     * proved the small targets hold an unsqueezed 4:3 scene: an
+     * identity paste alone removed the seams and stretched the
+     * ghost exactly 1.333x about the centre. The squeeze is clip
+     * space, before clipping (nv2a_clip: c.x = k*c.x + a*c.w), not
+     * a viewport shrink, so it does not centre the picture at 75%:
+     * authored +-1 lands at +-0.75 and the widened view out to
+     * +-1.333 -- submitted because guest culling is widened in true
+     * wide, the projection staying authored -- fills the target,
+     * exactly as on the 640 screen. A draw sampling any render
+     * target into an FX target stays identity below, so the result
+     * does not depend on the guest pass order: a directly rendered
+     * scene is squeezed here, a copy of an already squeezed frame
+     * or target is copied unchanged, and the paste back is identity
+     * either way. The FX view centre is the target centre (a = 0):
+     * the measured 1.333x stretch was about the centre. The scissor
+     * still squeezes only 640 sub-box clips (ws_k_for_surface); a
+     * full FX clip is exact and the census names any sub-box clip. */
+    screen = b->surface.width == 640 && b->surface.height == 480;
+    if (!screen) {
+        fx = ws_fx_target(b);
+        if (!fx)
+            return;
+        tw = fx;
+    }
+    if (screen && !said_on) {
+        said_on = 1;
+        fprintf(stderr, "[WS] true wide on: 640x480 clips squeezed by k=%.4f, keep rules excepted\n",
+                (double)s);
+    }
+    if (screen) { static uint32_t first_wide = 0xFFFFFFFFu; static int said_missing;
+      if (first_wide == 0xFFFFFFFFu) first_wide = s_frames;
+      if (!said_missing && !s_ws_hud_sheet_seen && s_frames - first_wide >= 600) {
+          said_missing = 1;
+          fprintf(stderr, "[WS] HUD sheet not seen after 600 wide frames; the spray can will not move\n");
+      } }
+    if (cw == 0) { cx0 = 0; cw = tw; }   /* degenerate clip: the full target */
+    c_ndc = ((float)cx0 + (float)cw * 0.5f) / 320.0f - 1.0f;
+    a = screen ? c_ndc * (1.0f - s) : 0.0f;
+    flat = b->xform == 0 || (b->xform == 2 && s_prog_inputs == 0x1F9B);
+    if (flat && s_ws_box_ok) {
+        float w = (float)tw;
+        nxlo = s_ws_box[0] * 2.0f / w - 1.0f;
+        nxhi = s_ws_box[1] * 2.0f / w - 1.0f;
+        /* A flat, untextured quad across the whole width (a fade, a
+         * flash, the letterbox bars): squeezing it would squeeze the
+         * backdrop it is, so it stays full-width. A quad may overshoot
+         * by up to a whole width; the test only bounds the span. */
+        if (nxlo <= -0.96f && nxhi >= 0.96f && !s_stage_tex[0]) {
+            keep = 1; decision = 1; if (screen) s_ws_keep_flat++;
+        }
+    }
+    if (!keep && has_depth && r[0x32C / 4]) {
+        /* Stencil-tested: the shadow pass's darkening quad. Its stencil
+         * mask is in screen space; squeezing the quad but not the mask
+         * would misalign them. r[0x32C/4] is the stencil-test enable,
+         * the word apply_state reads -- the design's §4.2 cites 0x30C,
+         * which is the depth-test enable (nv2a_pb_exec_dk.c:1792), so
+         * 0x30C here would have kept nearly every 3D draw. */
+        keep = 1; decision = 2; if (screen) s_ws_keep_stencil++;
+    }
+    if (!keep && !screen) {
+        /* A copy into an FX target: whatever it samples already
+         * holds the squeezed picture (the frame, or the other FX
+         * target squeezed above), so it is identity at both ends.
+         * No xform gate is guessed; the FX census names the draw.
+         * On the 640 screen every RT draw was a kept FX class, so
+         * no world geometry sampling a target is known to lose. */
+        for (i = 0; i < 4; i++)
+            if (s_stage_rt[i]) { keep = 1; decision = 6; break; }
+    }
+    if (!keep && screen) {
+        /* Sampling the frame already drawn (and squeezed), or the boost
+         * FX targets. Haze: stage 1, 128x128, bump mode 6 -- boost-only
+         * in every log; no geometry gate is guessed, the census records
+         * it. Blur: stage 0, 512x512, mode 1, flat only (the GL
+         * renderer's pass-through part-screen copies), so world or
+         * poster geometry can never match; the character-select preview
+         * is also a flat 512 paste, but character select is held 4:3 and
+         * this function returned above before any keep. RECOMP_WS_FX_FULL=0
+         * restores the 640-only rule; the census stays on either way. */
+        int fx_full = ws_fx_full();
+        uint32_t m1 = (r[0x1E70 / 4] >> 5) & 0x1F, m0 = r[0x1E70 / 4] & 0x1F;
+        for (i = 0; i < 4; i++)
+            if (s_stage_rt[i] && s_stage_rt_w[i] == 640 && s_stage_rt_h[i] == 480) {
+                keep = 1; decision = 3; s_ws_keep_frame++;
+                break;
+            }
+        if (!keep && fx_full && !b->ws_tag && s_stage_rt[1]
+         && s_stage_rt_w[1] == 128 && s_stage_rt_h[1] == 128 && m1 == 6) {
+            keep = 1; decision = 4; s_ws_keep_haze++;
+        }
+        if (!keep && fx_full && !b->ws_tag && flat && s_stage_rt[0]
+         && s_stage_rt_w[0] == 512 && s_stage_rt_h[0] == 512 && m0 == 1) {
+            keep = 1; decision = 5; s_ws_keep_blur++;
+        }
+    }
+    {   /* RT census: every draw on the 640 target in a live wide scene
+         * sampling any render target, kept or not, one line per new
+         * signature (decision 0 unkept, 1 flat, 2 stencil, 3 frame,
+         * 4 haze, 5 blur512), so a flight names every class touched or
+         * missed. Held 4:3 scenes returned above and are not counted. */
+        uint32_t rt[4] = { 0, 0, 0, 0 }, q; int any = 0, seen = 0, bx[4] = {0,0,0,0};
+        int boxok = flat && s_ws_box_ok;  /* box is measured for flat draws only */
+        for (i = 0; i < 4; i++) if (s_stage_rt[i]) {
+            any = 1;
+            rt[i] = (s_stage_rt_w[i] << 18) | (s_stage_rt_h[i] << 5)
+                  | ((r[0x1E70 / 4] >> (i * 5)) & 0x1F);
+        }
+        if (screen && any && !keep) s_ws_rt_unkept++;
+        if (screen && any) {
+            if (boxok) for (i = 0; i < 4; i++) bx[i] = (int)s_ws_box[i];
+            for (q = 0; q < s_ws_rt_nsig; q++) {
+                typeof(s_ws_rt_sig[0]) *g = &s_ws_rt_sig[q];
+                if (g->xf == b->xform && g->prim == b->prim && g->v == b->vertex_count
+                 && g->i == b->index_count && g->cx0 == cx0 && g->cw == cw
+                 && g->sten == r[0x32C / 4] && g->blend == r[0x304 / 4]
+                 && g->tag == b->ws_tag && g->flat == flat && g->boxok == boxok
+                 && g->depth == has_depth && g->decision == decision
+                 && !memcmp(g->rt, rt, sizeof rt) && !memcmp(g->box, bx, sizeof bx))
+                    seen = 1;
+            }
+            if (!seen && s_ws_rt_nsig < 48) {
+                typeof(s_ws_rt_sig[0]) *g = &s_ws_rt_sig[s_ws_rt_nsig++];
+                g->xf = b->xform; g->prim = b->prim; g->v = b->vertex_count;
+                g->i = b->index_count; g->cx0 = cx0; g->cw = cw;
+                g->sten = r[0x32C / 4]; g->blend = r[0x304 / 4]; g->tag = b->ws_tag;
+                g->flat = flat; g->boxok = boxok; g->depth = has_depth;
+                g->decision = decision; memcpy(g->rt, rt, sizeof rt);
+                memcpy(g->box, bx, sizeof bx);
+                fprintf(stderr, "[WS] rt draw f%u xf%u prim%u v%u i%u flat%d boxok%d"
+                        " box[%d..%d,%d..%d] clip%u+%u rt0 %ux%u m%u rt1 %ux%u m%u"
+                        " rt2 %ux%u m%u rt3 %ux%u m%u depth%d sten%u blend%u tag%u -> %d\n",
+                        s_frames, b->xform, b->prim, b->vertex_count, b->index_count,
+                        flat, boxok, bx[0], bx[1], bx[2], bx[3], cx0, cw,
+                        rt[0]>>18, (rt[0]>>5)&0x1FFF, rt[0]&0x1F,
+                        rt[1]>>18, (rt[1]>>5)&0x1FFF, rt[1]&0x1F,
+                        rt[2]>>18, (rt[2]>>5)&0x1FFF, rt[2]&0x1F,
+                        rt[3]>>18, (rt[3]>>5)&0x1FFF, rt[3]&0x1F,
+                        has_depth, r[0x32C / 4], r[0x304 / 4], b->ws_tag, decision);
+            } else if (!seen)
+                s_ws_rt_sig_overflow++;
+        }
+    }
+    if (!screen) {
+        /* FX target census: every draw into the 128/512 targets in a
+         * live wide scene, counters by target and one line per new
+         * coarse signature (vertex/index counts are the first
+         * example only, or a scene pass would overflow by design;
+         * decision 0 squeezed, 1 flat, 2 stencil, 6 RT copy), so a
+         * flight proves what the target passes actually are, their
+         * clips, and that no unknown class was silently changed. */
+        uint32_t rt[4] = { 0, 0, 0, 0 }, q, cy0 = r[0x204 / 4] & 0xFFFFu;
+        uint32_t ch = r[0x204 / 4] >> 16;
+        int seen = 0, slot = fx == 512;
+        s_ws_fx_draws[slot]++;
+        if (keep) s_ws_fx_kept[slot]++; else s_ws_fx_squeezed[slot]++;
+        for (i = 0; i < 4; i++) if (s_stage_rt[i])
+            rt[i] = (s_stage_rt_w[i] << 18) | (s_stage_rt_h[i] << 5)
+                  | ((r[0x1E70 / 4] >> (i * 5)) & 0x1F);
+        for (q = 0; q < s_ws_fx_nsig; q++) {
+            typeof(s_ws_fx_sig[0]) *g = &s_ws_fx_sig[q];
+            if (g->target == fx && g->xf == b->xform && g->prim == b->prim
+             && g->cx0 == cx0 && g->cw == cw && g->cy0 == cy0 && g->ch == ch
+             && g->sten == r[0x32C / 4] && g->blend == r[0x304 / 4]
+             && g->tag == b->ws_tag && g->flat == flat && g->depth == has_depth
+             && g->texed == texed && g->decision == decision
+             && !memcmp(g->rt, rt, sizeof rt))
+                seen = 1;
+        }
+        if (!seen && s_ws_fx_nsig < 96) {
+            typeof(s_ws_fx_sig[0]) *g = &s_ws_fx_sig[s_ws_fx_nsig++];
+            g->target = fx; g->xf = b->xform; g->prim = b->prim;
+            g->cx0 = cx0; g->cw = cw; g->cy0 = cy0; g->ch = ch;
+            g->sten = r[0x32C / 4]; g->blend = r[0x304 / 4]; g->tag = b->ws_tag;
+            g->flat = flat; g->depth = has_depth; g->texed = texed;
+            g->decision = decision; memcpy(g->rt, rt, sizeof rt);
+            fprintf(stderr, "[WS] fx target f%u t%u xf%u prim%u v%u i%u flat%d"
+                    " clip%u+%u,%u+%u rt0 %ux%u m%u rt1 %ux%u m%u rt2 %ux%u m%u"
+                    " rt3 %ux%u m%u depth%d sten%u blend%u tag%u texed%d -> %d\n",
+                    s_frames, fx, b->xform, b->prim, b->vertex_count,
+                    b->index_count, flat, cx0, cw, cy0, ch,
+                    rt[0]>>18, (rt[0]>>5)&0x1FFF, rt[0]&0x1F,
+                    rt[1]>>18, (rt[1]>>5)&0x1FFF, rt[1]&0x1F,
+                    rt[2]>>18, (rt[2]>>5)&0x1FFF, rt[2]&0x1F,
+                    rt[3]>>18, (rt[3]>>5)&0x1FFF, rt[3]&0x1F,
+                    has_depth, r[0x32C / 4], r[0x304 / 4], b->ws_tag, texed,
+                    decision);
+        } else if (!seen)
+            s_ws_fx_sig_overflow++;
+    }
+    if (keep) {
+        k = 1.0f; a = 0.0f;
+    }
+    /* Spray-can anchor. Selector (measured unique at the graded pad):
+     * HUD-sheet stage flag + xf1 + prim 5 + v4/i6 + 640x480 in a live
+     * wide scene with the HUD at the edges (ws_hud_xf1) + the can UV
+     * cell within 0.01. Texgen draws are excluded (attr 9 may not be
+     * what is sampled); keep-rule draws never move; split never
+     * reaches here. No position gate is guessed: pause/race/boost
+     * reuse of the same cell is what the acceptance scenes grade, and
+     * the near counter is the signal. Delta D = 320/k - 320 guest px,
+     * applied as a += k*D/320 (+0.25 NDC at k=0.75). */
+    if (!keep && !texed && ws_hud_xf1(b)) {
+        float uv[4] = { 1e30f, -1e30f, 1e30f, -1e30f };
+        int uv_ok = (b->attr_present & (1u << 9)) && b->vertex_count
+                 && b->vertex_count <= 64;
+        int hit;
+        uint32_t v;
+        for (v = 0; uv_ok && v < b->vertex_count; v++) {
+            float tc[4];
+            if (!ws_attr9_read(b, v, tc)) { uv_ok = 0; break; }
+            if (tc[0] < uv[0]) uv[0] = tc[0];
+            if (tc[0] > uv[1]) uv[1] = tc[0];
+            if (tc[1] < uv[2]) uv[2] = tc[1];
+            if (tc[1] > uv[3]) uv[3] = tc[1];
+        }
+        hit = uv_ok && b->prim == 5 && b->vertex_count == 4
+           && b->index_count == 6 && k > 0.2f && k < 0.9999f
+           && fabsf(uv[0] - 0.672f) <= 0.01f && fabsf(uv[1] - 0.836f) <= 0.01f
+           && fabsf(uv[2] - 0.699f) <= 0.01f && fabsf(uv[3] - 0.867f) <= 0.01f;
+        if (hit) {
+            float d = 320.0f / k - 320.0f;
+            a += k * d / 320.0f;
+            s_ws_can_hits++;
+        } else {
+            s_ws_can_near++;
+            s_ws_near_prim = b->prim; s_ws_near_v = b->vertex_count;
+            s_ws_near_i = b->index_count; s_ws_near_uv_ok = uv_ok;
+            memcpy(s_ws_near_uv, uv, sizeof uv);
+        }
+        if (s_ws_log_frame == 0xFFFFFFFFu || s_frames - s_ws_log_frame >= 300) {
+            s_ws_log_frame = s_frames;
+            fprintf(stderr, "[WS] f%u can hits %u near %u keep flat/stencil/frame %u/%u/%u"
+                    " last-near prim%u v%u i%u uv%s[%.3f..%.3f,%.3f..%.3f]"
+                    " haze/blur512/rt-unkept %u/%u/%u rtsig %u rtoverflow %u"
+                    " fx128 d/sq/keep %u/%u/%u fx512 d/sq/keep %u/%u/%u"
+                    " fxsig %u fxoverflow %u\n",
+                    s_frames, s_ws_can_hits, s_ws_can_near,
+                    s_ws_keep_flat, s_ws_keep_stencil, s_ws_keep_frame,
+                    s_ws_near_prim, s_ws_near_v, s_ws_near_i,
+                    s_ws_near_uv_ok ? "" : "-unread",
+                    (double)s_ws_near_uv[0], (double)s_ws_near_uv[1],
+                    (double)s_ws_near_uv[2], (double)s_ws_near_uv[3],
+                    s_ws_keep_haze, s_ws_keep_blur, s_ws_rt_unkept,
+                    s_ws_rt_nsig, s_ws_rt_sig_overflow,
+                    s_ws_fx_draws[0], s_ws_fx_squeezed[0], s_ws_fx_kept[0],
+                    s_ws_fx_draws[1], s_ws_fx_squeezed[1], s_ws_fx_kept[1],
+                    s_ws_fx_nsig, s_ws_fx_sig_overflow);
+        }
+    }
+    /* Boost-icon anchor: only draws the guest tagged in stream order as
+     * inside 00109B70 (see ws_inject_tag). The same right-edge delta as
+     * the can (1-s NDC, +0.25 at k=0.75); k itself is left as the squeeze
+     * and keep rules set it. HUD in the middle never tags, and the latch
+     * is re-read here so the icon cannot move alone. Every distinct
+     * tagged signature is logged once, so a flight attributes exactly
+     * what moved. */
+    if (screen && b->ws_tag == 1) {   /* anchors are screen-only */
+        uint32_t q; int seen = 0;
+        s_ws_boost_tagged++;
+        for (q = 0; q < s_ws_boost_nsig; q++)
+            if (s_ws_boost_sig[q].xf == b->xform && s_ws_boost_sig[q].prim == b->prim
+             && s_ws_boost_sig[q].v == b->vertex_count && s_ws_boost_sig[q].i == b->index_count
+             && s_ws_boost_sig[q].tex == s_stage_content[0] && s_ws_boost_sig[q].hud == s_stage_hud[0]
+             && s_ws_boost_sig[q].keep == keep && s_ws_boost_sig[q].texed == texed)
+                seen = 1;
+        if (!seen) {
+            if (s_ws_boost_nsig < 16) {
+                s_ws_boost_sig[s_ws_boost_nsig].xf = b->xform;
+                s_ws_boost_sig[s_ws_boost_nsig].prim = b->prim;
+                s_ws_boost_sig[s_ws_boost_nsig].v = b->vertex_count;
+                s_ws_boost_sig[s_ws_boost_nsig].i = b->index_count;
+                s_ws_boost_sig[s_ws_boost_nsig].tex = s_stage_content[0];
+                s_ws_boost_sig[s_ws_boost_nsig].hud = s_stage_hud[0];
+                s_ws_boost_sig[s_ws_boost_nsig].keep = keep;
+                s_ws_boost_sig[s_ws_boost_nsig].texed = texed;
+                s_ws_boost_nsig++;
+                fprintf(stderr, "[WS] boost tagged draw xf%u prim%u v%u i%u tex0 %08X hud%u keep%d texed%d off %.1f,%.1f k%.3f a%.3f\n",
+                        b->xform, b->prim, b->vertex_count, b->index_count,
+                        s_stage_content[0], s_stage_hud[0], keep, texed,
+                        (double)b->vp_offset[0], (double)b->vp_offset[1],
+                        (double)k, (double)a);
+            } else
+                s_ws_boost_sig_overflow++;
+        }
+        if (nv2a_ws_hud_on() && s > 0.2f && s < 0.9999f) {
+            a += 1.0f - s;
+            s_ws_boost_moved++;
+        }
+        if (s_ws_boost_log_frame == 0xFFFFFFFFu || s_frames - s_ws_boost_log_frame >= 300) {
+            s_ws_boost_log_frame = s_frames;
+            fprintf(stderr, "[WS] f%u boost tagged %u moved %u sig %u overflow %u\n",
+                    s_frames, s_ws_boost_tagged, s_ws_boost_moved,
+                    s_ws_boost_nsig, s_ws_boost_sig_overflow);
+        }
+    }
+    vd->wide[0] = k; vd->wide[1] = a; vd->wide[2] = 0.0f; vd->wide[3] = 0.0f;
+}
+
 static void dk_draw_raw_body(const Nv2aRawBatch *b)
 {
     const uint32_t *r = b->regs;
@@ -5399,11 +6211,11 @@ static void dk_draw_raw_body(const Nv2aRawBatch *b)
     vd.flags[0] = (mul_zero_on() ? 1u : 0u) | (s_prog_writes_c ? 2u : 0u)
                 | (zclamp_vertex() ? 4u : 0u) | (lit ? 8u : 0u) | (texed ? 16u : 0u);
     memcpy(vd.attr, b->attr_const, sizeof vd.attr);
-    if (memcmp(&vd, &s_sh_vsd, sizeof vd)) {
-        s_sh_vsd = vd;
-        dkCmdBufPushConstants(s_cmd, s_ubo + UBO_VSD, UBO_VSD_SZ, 0, sizeof vd, &vd);
-        s_st.b_push += sizeof vd;
-    }
+    /* The VSD push waits until after upload_draw: ws_squeeze_set's
+     * keep rule needs the attr-0 box upload_draw measures, and it sets
+     * vd.wide. The push
+     * itself is unchanged -- it still goes out before the draw, and
+     * only when vd changed. */
 
     /* The fragment stage's. */
     memset(&fd, 0, sizeof fd);
@@ -5555,6 +6367,15 @@ static void dk_draw_raw_body(const Nv2aRawBatch *b)
     n = upload_draw(b, &ifmt);
     if (!n || s_up <= 0)
         return;
+    /* One u_wide writer per draw, after upload_draw measured the
+     * candidate box/UV layout and before the VSD push. Identity
+     * outside a live wide scene. */
+    ws_squeeze_set(b, r, &vd, has_depth, texed);
+    if (memcmp(&vd, &s_sh_vsd, sizeof vd)) {
+        s_sh_vsd = vd;
+        dkCmdBufPushConstants(s_cmd, s_ubo + UBO_VSD, UBO_VSD_SZ, 0, sizeof vd, &vd);
+        s_st.b_push += sizeof vd;
+    }
     dkCmdBufDrawIndexed(s_cmd, (DkPrimitive)(b->prim - 1), n, 1, 0, 0, 0);
     s->written = 1;
     s_draws++;

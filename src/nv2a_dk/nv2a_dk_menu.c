@@ -63,6 +63,27 @@ extern int  xbox_now_playing_poll(char *artist, size_t an, char *title, size_t t
 extern const char *recomp_version(void);
 extern int  nv2a_widescreen(void);
 extern void nv2a_set_widescreen(int on);
+extern int  nv2a_wide_stretch(void);
+extern void nv2a_set_wide_stretch(int on);
+
+/* Widescreen choice: 0 4:3, 1 STRETCH, 2 TRUE WIDE. The stored choice
+ * can differ from the live one: a change involving TRUE WIDE applies
+ * from the next start (culling, HUD scopes and texture hashes are
+ * latched around it), while 4:3 and STRETCH keep their shipped live
+ * behaviour. options.txt always carries the stored choice, never the
+ * live state over it. */
+static int s_wide_choice = -1, s_wide_live = -1;
+static int wide_mode_now(void)
+{
+    return nv2a_widescreen() ? (nv2a_wide_stretch() ? 1 : 2) : 0;
+}
+static void wide_choice_init(void)
+{
+    if (s_wide_live < 0) {
+        s_wide_live = wide_mode_now();
+        s_wide_choice = s_wide_live;
+    }
+}
 
 /* ── The settings file and options.txt ───────────────────────────────
  * Faithful copies of the GL menu's three helpers (sdl_cfg_get/set and
@@ -120,8 +141,13 @@ static void file_set(const char *path, const char *key, const char *val, int dro
  * front-end on every frame that page is drawn, and cfg_get opens
  * and scans the settings file on every call. The value is cached
  * here instead; cfg_set drops the cache whenever the key is saved,
- * so a change still lands the moment it is made. */
+ * so a change still lands the moment it is made. np_get (the Music
+ * page's SHOW TRACK NAMES row) and vsync_get's settings-file
+ * fallback (the Display page's VSYNC row) are drawn the same way
+ * and cache the same way. */
 static int s_warn_cache = -1;
+static int s_np_cache = -1;
+static int s_vsync_cache = -1;
 
 static void cfg_set(const char *key, int val)
 {
@@ -130,6 +156,8 @@ static void cfg_set(const char *key, int val)
     snprintf(v, sizeof v, "%d", val);
     file_set(path, key, v, 0);
     if (!strcmp(key, "cheat_warnings")) s_warn_cache = -1;
+    if (!strcmp(key, "now_playing")) s_np_cache = -1;
+    if (!strcmp(key, "vsync")) s_vsync_cache = -1;
 }
 
 /* options.txt: the file beside the settings file. val NULL drops the
@@ -153,8 +181,10 @@ static void options_set(const char *key, const char *val)
      * migrated player is never dropped back to a pillarbox by losing
      * the line that carried them. */
     if (strcmp(key, "JSRF_WIDE_STRETCH")) {
+        wide_choice_init();
         file_set(path, "JSRF_WIDE_STRETCH", "", 1);
-        file_set(path, "widescreen", nv2a_widescreen() ? "1" : "0", 0);
+        file_set(path, "widescreen", s_wide_choice != 0 ? "1" : "0", 0);
+        file_set(path, "stretch", s_wide_choice != 2 ? "1" : "0", 0);
     }
 }
 
@@ -367,14 +397,19 @@ void xbox_MenuSetOpen(int on);   /* defined with the entry points, below */
 enum { R_SECTION = DK_R_SECTION, R_INFO = DK_R_INFO, R_CHECK = DK_R_CHECK,
        R_CHOICE = DK_R_CHOICE, R_BUTTON = DK_R_BUTTON, R_SLIDER = DK_R_SLIDER };
 
-#define SECTION(lbl)            { lbl, R_SECTION, NULL, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL }
-#define INFO(lbl, tip, fn)      { lbl, R_INFO, tip, 0, NULL, NULL, NULL, NULL, 0, fn, NULL, NULL, NULL }
-#define CHECK(lbl, tip, g, s)   { lbl, R_CHECK, tip, 0, NULL, g, s, NULL, 0, NULL, NULL, NULL, NULL }
-#define CHECKA(lbl, tip, g, s, a) { lbl, R_CHECK, tip, a, NULL, g, s, NULL, 0, NULL, NULL, NULL, NULL }
-#define CHOICE(lbl, tip, g, s, ch) { lbl, R_CHOICE, tip, 0, NULL, g, s, ch, (int)(sizeof ch / sizeof ch[0]), NULL, NULL, NULL, NULL }
-#define CHOICEA(lbl, tip, g, s, ch, a, en) { lbl, R_CHOICE, tip, a, en, g, s, ch, (int)(sizeof ch / sizeof ch[0]), NULL, NULL, NULL, NULL }
-#define BUTTON(lbl, tip, r, en) { lbl, R_BUTTON, tip, 0, en, NULL, NULL, NULL, 0, NULL, NULL, NULL, r }
-#define SLIDER(lbl, tip, gf, sf, en) { lbl, R_SLIDER, tip, 0, en, NULL, NULL, NULL, 0, NULL, gf, sf, NULL }
+#define SECTION(lbl)            { lbl, R_SECTION, NULL, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, 0 }
+#define SECTION_NS(lbl)         { lbl, R_SECTION, NULL, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, DK_ROW_F_NEXTSTART }
+#define INFO(lbl, tip, fn)      { lbl, R_INFO, tip, 0, NULL, NULL, NULL, NULL, 0, fn, NULL, NULL, NULL, 0 }
+#define CHECK(lbl, tip, g, s)   { lbl, R_CHECK, tip, 0, NULL, g, s, NULL, 0, NULL, NULL, NULL, NULL, 0 }
+#define CHECK_NS(lbl, tip, g, s) { lbl, R_CHECK, tip, 0, NULL, g, s, NULL, 0, NULL, NULL, NULL, NULL, DK_ROW_F_NEXTSTART }
+#define CHECKA(lbl, tip, g, s, a) { lbl, R_CHECK, tip, a, NULL, g, s, NULL, 0, NULL, NULL, NULL, NULL, 0 }
+#define CHECKA_NS(lbl, tip, g, s, a) { lbl, R_CHECK, tip, a, NULL, g, s, NULL, 0, NULL, NULL, NULL, NULL, DK_ROW_F_NEXTSTART }
+#define CHOICE(lbl, tip, g, s, ch) { lbl, R_CHOICE, tip, 0, NULL, g, s, ch, (int)(sizeof ch / sizeof ch[0]), NULL, NULL, NULL, NULL, 0 }
+#define CHOICE_NS(lbl, tip, g, s, ch) { lbl, R_CHOICE, tip, 0, NULL, g, s, ch, (int)(sizeof ch / sizeof ch[0]), NULL, NULL, NULL, NULL, DK_ROW_F_NEXTSTART }
+#define CHOICEA(lbl, tip, g, s, ch, a, en) { lbl, R_CHOICE, tip, a, en, g, s, ch, (int)(sizeof ch / sizeof ch[0]), NULL, NULL, NULL, NULL, 0 }
+#define CHOICEA_NS(lbl, tip, g, s, ch, a, en) { lbl, R_CHOICE, tip, a, en, g, s, ch, (int)(sizeof ch / sizeof ch[0]), NULL, NULL, NULL, NULL, DK_ROW_F_NEXTSTART }
+#define BUTTON(lbl, tip, r, en) { lbl, R_BUTTON, tip, 0, en, NULL, NULL, NULL, 0, NULL, NULL, NULL, r, 0 }
+#define SLIDER(lbl, tip, gf, sf, en) { lbl, R_SLIDER, tip, 0, en, NULL, NULL, NULL, 0, NULL, gf, sf, NULL, 0 }
 
 /* File */
 static const char *file_build_value(intptr_t a, char *buf, size_t n)
@@ -383,8 +418,9 @@ static const char *file_renderer_value(intptr_t a, char *buf, size_t n)
 { (void)a; snprintf(buf, n, "THE SWITCH'S OWN GPU INTERFACE\nRENDER SCALE: %s", dk_ui_scale_name()); return buf; }
 static const char *file_about_value(intptr_t a, char *buf, size_t n)
 { (void)a; snprintf(buf, n,
-    "JSRF ENCORE, A FAN-MADE PORT OF JET SET RADIO FUTURE TO THE NINTENDO SWITCH.\n"
-    "BUILT ON JUMATT'S JSRF UNLEASHED. THE RENDERER IS ADAPTED FROM SKEAMMER'S JSRF-NX, WITH THANKS.\n"
+    "JSRF ENCORE, A FAN-MADE PORT OF JET SET RADIO FUTURE TO THE NINTENDO SWITCH,\n"
+    "BUILT ON JUMATT'S JSRF UNLEASHED.\n"
+    "THE RENDERER IS ADAPTED FROM SKEAMMER'S JSRF-NX, WITH THANKS.\n"
     "NOT AFFILIATED WITH SEGA OR NINTENDO."); return buf; }
 static void close_run(intptr_t a) { (void)a; xbox_MenuSetOpen(0); }
 /* Reset every setting: the apply half lives with modal_confirm
@@ -450,9 +486,9 @@ static const char *legacy_value(intptr_t a, char *buf, size_t n)
     return buf;
 }
 static const DkRow k_file_rows[] = {
-    { "LEGACY OPTIONS FILE", R_INFO, "An options file from an older build is still on the card, and the launcher reads it after options.txt, so it wins over changes made in this menu. The text below names it. This row only appears while the file is there.", 0, legacy_present, NULL, NULL, NULL, 0, legacy_value, NULL, NULL, NULL },
+    { "LEGACY OPTIONS FILE", R_INFO, "An options file from an older build is still on the card, and the launcher reads it after options.txt, so it wins over changes made in this menu. The text below names it. This row only appears while the file is there.", 0, legacy_present, NULL, NULL, NULL, 0, legacy_value, NULL, NULL, NULL, 0 },
     INFO("BUILD", "The build you are running. The letters after the version are the source revision it was made from.", file_build_value),
-    INFO("RENDERER", "This build draws with the Switch's own GPU interface. The other build draws with OpenGL and has the full window menu; this menu is its equal in the renderer's own terms.", file_renderer_value),
+    INFO("RENDERER", "This build draws with the Switch's own GPU interface (Deko3D), the renderer every release ships. An OpenGL renderer can still be built from source (DEKO3D=OFF), with the desktop window menu in place of this one.", file_renderer_value),
     INFO("ABOUT", "Where this port comes from.", file_about_value),
     BUTTON("RESET ALL SETTINGS", "Put every setting on every page back to the value a fresh install starts with (the release options.txt and the settings the code starts from). Settings that apply live change at once; the ones marked (RESTART) take effect from the next start. A confirmation is asked first. Your save is not touched.", reset_run, NULL),
     BUTTON("CLOSE MENU", "Close the menu and go back to the game. The - button does the same.", close_run, NULL),
@@ -597,7 +633,9 @@ static int  vsync_get(intptr_t a)
 {
     const char *e = getenv("RECOMP_VSYNC");
     (void)a;
-    return e ? atoi(e) != 0 : cfg_get("vsync", 1);
+    if (e) return atoi(e) != 0;
+    if (s_vsync_cache < 0) s_vsync_cache = cfg_get("vsync", 1) != 0;
+    return s_vsync_cache;
 }
 static void vsync_set(intptr_t a, int on)
 { (void)a; cfg_set("vsync", on); options_set_int("RECOMP_VSYNC", on); setenv("RECOMP_VSYNC", on ? "1" : "0", 1); }
@@ -642,26 +680,78 @@ static void gpubudget_set(intptr_t a, int i)
 { char b[16]; int v = i == 5 ? gpubudget_value() : k_gpubudget_values[i];   /* the custom entry keeps its value */
   (void)a; snprintf(b, sizeof b, "%d", v);
   setenv("RECOMP_DK_GPU_MS", b, 1); options_set("RECOMP_DK_GPU_MS", b); }
+/* The menu's own look (CLASSIC is the menu as shipped; GRAFFITI
+ * sprays the selection band and draws the page in the Remade HUD's
+ * design). RECOMP_MENU_LOOK in options.txt, exported to the
+ * environment by the launcher and set live here. GRAFFITI is the
+ * default: absent, empty or malformed reads as GRAFFITI, and only
+ * an explicit "classic" picks CLASSIC. A new key: no existing line
+ * changes meaning. */
+static const char *k_look_choices[] = { "CLASSIC", "GRAFFITI" };
+static int  look_get(intptr_t a)
+{ (void)a; const char *e = getenv("RECOMP_MENU_LOOK"); return (e && !strcmp(e, "classic")) ? 0 : 1; }
+static void look_set(intptr_t a, int i)
+{ (void)a; setenv("RECOMP_MENU_LOOK", i ? "graffiti" : "classic", 1);
+  options_set("RECOMP_MENU_LOOK", i ? "graffiti" : "classic"); }
+int dk_menu_look(void) { return look_get(0); }
+/* Rows that only matter while another row is on are dimmed and
+ * skipped while it is off, rather than left live with a tip that
+ * says they do nothing (the INFO/BUTTON enabled() rule the imgui
+ * front-end already draws). The getters are the rows' own. */
+static int fps_shown(intptr_t a) { (void)a; return dk_ui_fps_state(); }
+static int scale_is_auto(intptr_t a) { (void)a; return scale_get(0) == 0; }
 static const DkRow k_display_rows[] = {
     SECTION("FRAME"),
     CHOICE("RENDER SCALE", "How much detail the picture is drawn with inside, before it is shown at the screen's size. Auto follows the screen; Max is the sharpest and the slowest. Applies at once and is kept in options.txt.", scale_get, scale_set, k_scale_choices),
-    CHOICE("AUTO SCALE GPU BUDGET (RESTART)", "How much GPU time a frame may take before Auto render scale steps the picture down to hold the frame rate, and how far under it frames must run before it steps back up. Only matters while RENDER SCALE is AUTO. The renderer reads it when the scale is set up, so it applies from the next start. Kept in options.txt.", gpubudget_get, gpubudget_set, k_gpubudget_choices),
+    CHOICEA_NS("AUTO SCALE GPU BUDGET (RESTART)", "How much GPU time a frame may take before Auto render scale steps the picture down to hold the frame rate, and how far under it frames must run before it steps back up. Only matters while RENDER SCALE is AUTO, and the row is dimmed otherwise. The renderer reads it when the scale is set up, so it applies from the next start. Kept in options.txt.", gpubudget_get, gpubudget_set, k_gpubudget_choices, 0, scale_is_auto),
     CHOICE("FRAME RATE", "The fastest the picture may change, in frames per second. 30 holds each picture for two frames: an even cadence at full game speed, which smooths scenes that wobble between rates -- heavy scenes run no faster for it, and the menu redraws at the capped rate while it is on. Applies at once and is kept in options.txt.", fpscap_get, fpscap_set, k_fpscap_choices),
-    CHECK("VSYNC (RESTART)", "Wait for the screen's refresh before showing each frame: on is smooth and tear-free; off shows each frame the moment it is ready, which can tear. The swapchain is built with it, so it applies from the next start. Kept in the settings file and options.txt.", vsync_get, vsync_set),
+    CHECK_NS("VSYNC (RESTART)", "Wait for the screen's refresh before showing each frame: on is smooth and tear-free; off shows each frame the moment it is ready, which can tear. The swapchain is built with it, so it applies from the next start. Kept in the settings file and options.txt.", vsync_get, vsync_set),
     CHECK("SHOW FRAME RATE", "A small counter in the corner of the picture: frames shown each second. SHOW FRAME TIME (MS) and SHOW DRAWS (DRW/F), the two rows under this one, can each add a figure under the number. Applies at once and is kept in options.txt.", fps_get, fps_set),
-    CHECK("SHOW FRAME TIME (MS)", "Add the longest gap between two frames, in milliseconds, under the frame rate counter's number: a stutter shows here even while the rate reads high. It appears only while SHOW FRAME RATE is on. Applies at once and is kept in options.txt.", fpsms_get, fpsms_set),
-    CHECK("SHOW DRAWS (DRW/F)", "Add the draws in each frame, averaged over the counter's half second, under the frame rate counter's number: the heavier a scene is to draw, the higher it reads. It appears only while SHOW FRAME RATE is on. Applies at once and is kept in options.txt.", fpsdrw_get, fpsdrw_set),
+    { "SHOW FRAME TIME (MS)", R_CHECK, "Add the longest gap between two frames, in milliseconds, under the frame rate counter's number: a stutter shows here even while the rate reads high. It appears only while SHOW FRAME RATE is on, and the row is dimmed until then. Applies at once and is kept in options.txt.", 0, fps_shown, fpsms_get, fpsms_set, NULL, 0, NULL, NULL, NULL, NULL, 0 },
+    { "SHOW DRAWS (DRW/F)", R_CHECK, "Add the draws in each frame, averaged over the counter's half second, under the frame rate counter's number: the heavier a scene is to draw, the higher it reads. It appears only while SHOW FRAME RATE is on, and the row is dimmed until then. Applies at once and is kept in options.txt.", 0, fps_shown, fpsdrw_get, fpsdrw_set, NULL, 0, NULL, NULL, NULL, NULL, 0 },
+    SECTION("MENU"),
+    CHOICE("MENU LOOK", "How this menu looks. CLASSIC is the menu as it has always been; GRAFFITI draws it in the Remade HUD's style, sprays the selected row on like paint, drips and all, and lets ZL and ZR step between a page's sections. Only the look changes, never a setting. Applies at once and is kept in options.txt.", look_get, look_set, k_look_choices),
 };
 
 /* Graphics */
-static int  wide_get(intptr_t a) { (void)a; return nv2a_widescreen(); }
-static void wide_set(intptr_t a, int on)
-{ (void)a; nv2a_set_widescreen(on); setenv("RECOMP_WIDESCREEN", on ? "1" : "0", 1);
+static const char *k_wide_choices[] = { "4:3", "STRETCH", "TRUE WIDE" };
+static int  wide_get(intptr_t a)
+{ (void)a; wide_choice_init(); return s_wide_choice; }
+static void wide_set(intptr_t a, int i)
+{ int on = i != 0, stretch = i != 2;   /* 4:3 stores stretch=1: widescreen on alone is never true wide */
+  (void)a;
+  wide_choice_init();
+  s_wide_choice = i;
+  if (s_wide_live != 2 && i != 2) {
+      /* 4:3 and STRETCH, live as shipped. */
+      s_wide_live = i;
+      nv2a_set_widescreen(on); nv2a_set_wide_stretch(stretch);
+      setenv("RECOMP_WIDESCREEN", on ? "1" : "0", 1);
+  }
+  fprintf(stderr, "[WIDE] wide_set: choice %d, live %d%s\n", i, s_wide_live,
+          i == s_wide_live ? "" : " (from the next start)");
   cfg_set("widescreen", on); options_set_int("widescreen", on);
+  cfg_set("stretch", stretch); options_set_int("stretch", stretch);
   /* A pre-merge stretch line reads as widescreen on at the next
    * start; a widescreen choice made here must retire it, or the
-   * choice (off, especially) would be overridden by the migration. */
-  unsetenv("JSRF_WIDE_STRETCH"); options_set("JSRF_WIDE_STRETCH", NULL); }
+   * choice (off, especially) would be overridden by the migration.
+   * The live environment is left alone when the choice is pending:
+   * the presenter reads RECOMP_WIDESCREEN. */
+  if (i == s_wide_live)
+      unsetenv("JSRF_WIDE_STRETCH");
+  options_set("JSRF_WIDE_STRETCH", NULL); }
+static int  wshud_get(intptr_t a)
+{ (void)a; const char *e = getenv("RECOMP_WS_HUD"); return !(e && e[0] == '0'); }
+static void wshud_set(intptr_t a, int on)
+{ (void)a; setenv("RECOMP_WS_HUD", on ? "1" : "0", 1); options_set("RECOMP_WS_HUD", on ? "1" : "0"); }
+static int  wshold_get(intptr_t a)
+{ (void)a; const char *e = getenv("RECOMP_WS_HOLD43"); return !(e && e[0] == '0'); }
+static void wshold_set(intptr_t a, int on)
+{ (void)a; setenv("RECOMP_WS_HOLD43", on ? "1" : "0", 1); options_set("RECOMP_WS_HOLD43", on ? "1" : "0"); }
+static int  wscull_get(intptr_t a)
+{ (void)a; const char *e = getenv("RECOMP_WS_CULLING"); return e && e[0] == '1'; }
+static void wscull_set(intptr_t a, int on)
+{ (void)a; setenv("RECOMP_WS_CULLING", on ? "1" : "0", 1); options_set("RECOMP_WS_CULLING", on ? "1" : "0"); }
 static const char *k_aniso_choices[] = { "OFF", "2X", "4X", "8X", "16X" };
 static const char *k_aniso_values[]  = { "0", "2", "4", "8", "16" };
 /* The stored choice (RECOMP_DK_ANISO in options.txt, exported to the
@@ -685,15 +775,39 @@ static int  aniso_get(intptr_t a)
 }
 static void aniso_set(intptr_t a, int i)
 { (void)a; s_aniso_choice = i; setenv("RECOMP_DK_ANISO", k_aniso_values[i], 1); options_set("RECOMP_DK_ANISO", k_aniso_values[i]); }
+/* HUD style: the overlay draws Deck in place of the game's
+ * health bar, cans and speed meter (port/recomp_manual.c catches them).
+ * Weak, so a build without the port's half links and keeps the game's. */
+__attribute__((weak)) int  xbox_hud_style(void);
+__attribute__((weak)) int  xbox_hud_style(void) { return 0; }
+__attribute__((weak)) void xbox_hud_set_style(int style);
+__attribute__((weak)) void xbox_hud_set_style(int style) { (void)style; }
+static const char *k_hud_choices[] = { "CLASSIC", "DECK" };
+static int  hudstyle_get(intptr_t a) { (void)a; return xbox_hud_style() == 0 ? 0 : 1; }
+static void hudstyle_set(intptr_t a, int i)
+{
+    char v[4];
+    int style = i == 0 ? 0 : 3;   /* menu index to style: CLASSIC or DECK */
+    (void)a;
+    xbox_hud_set_style(style);
+    snprintf(v, sizeof v, "%d", style);
+    setenv("RECOMP_DK_HUD", v, 1);
+    options_set_int("RECOMP_DK_HUD", style);
+}
 static const DkRow k_graphics_rows[] = {
     SECTION("PICTURE"),
-    CHECK("WIDESCREEN", "Fill the whole screen with the game's 4:3 picture, stretched to fit. Off shows the picture at its own shape, with black bars at the sides. Applies at once; kept in the settings file and options.txt.", wide_get, wide_set),
-    CHOICE("TEXTURE ANISOTROPY (RESTART)", "Sharper textures at glancing angles, up to the chosen level. The renderer's samplers are built with it, so it applies from the next start. Kept in options.txt. Your options.txt aniso choice is honoured until you change this.", aniso_get, aniso_set, k_aniso_choices),
+    CHOICE("WIDESCREEN", "4:3 shows the game's picture at its own shape, with black bars at the sides. STRETCH fills the whole screen with the 4:3 picture stretched to fit. TRUE WIDE shows more of the scene at the sides with nothing stretched. Split screen and some setup screens are not fully tested yet. 4:3 and STRETCH apply at once; a change to or from TRUE WIDE applies from the next start. Kept in the settings file and options.txt.", wide_get, wide_set, k_wide_choices),
+    CHECK_NS("HUD AT SCREEN EDGES (RESTART)", "In TRUE WIDE, move the health bar, gauge and spray count out to the screen's edges instead of leaving them where the 4:3 picture had them. Off leaves the whole cluster in the middle. The setting is read at start, so it applies from the next start. Kept in options.txt.", wshud_get, wshud_set),
+    CHECK_NS("HOLD 4:3 SCREENS (RESTART)", "In TRUE WIDE, keep character select at 4:3, and the VS and graffiti setup screens the same way. Those setup screens are not fully tested yet. Menus and pause are not held. Off squeezes those setup screens too. The setting is read at start, so it applies from the next start. Kept in options.txt.", wshold_get, wshold_set),
+    CHECK_NS("WIDE CULLING (RESTART)", "In TRUE WIDE, keep scenery at the sides of the screen drawn instead of letting the game cull it for the 4:3 picture, so less pops in at the edges. Off by default: the extra scenery can slow heavy areas noticeably. The setting is read at start, so it applies from the next start. Kept in options.txt.", wscull_get, wscull_set),
+    CHOICE_NS("TEXTURE ANISOTROPY (RESTART)", "Sharper textures at glancing angles, up to the chosen level. The renderer's samplers are built with it, so it applies from the next start. Kept in options.txt. Your options.txt aniso choice is honoured until you change this.", aniso_get, aniso_set, k_aniso_choices),
     SECTION("POST-PROCESSING"),
     CHOICE("CRT FILTER", "The texture of a CRT television over the picture: fine dark lines between the picture's rows and the colour grille a tube's mask makes, stronger towards MAX. Applies at once; kept in options.txt.", postcrt_get, postcrt_set, k_post_choices),
     CHOICE("VIGNETTE", "The picture's corners and edges fall off into shadow, as a tube's light does; the middle is untouched. Stronger towards MAX. Applies at once; kept in options.txt.", postvig_get, postvig_set, k_post_choices),
     CHOICE("ANTI-ALIASING", "Smooths the jagged edges where shapes meet in the picture: edges are found and filtered along their run, while flat areas and fine detail are left alone. Applies at once; kept in options.txt.", postaa_get, postaa_set, k_post_aa_choices),
     CHOICE("SHARPEN", "Adds edge definition back to the picture, sharpening detail against a softened copy of itself; the dose is stronger towards HIGH. Applies at once; kept in options.txt.", postsharp_get, postsharp_set, k_post_sharp_choices),
+    SECTION("HUD"),
+    CHOICE("HUD STYLE (EXPERIMENTAL)", "CLASSIC is the game's own HUD. DECK is Encore's own look: a cassette deck with sprayed paint, and your rider's name on the label (SIDE B until the port can read it). DECK is the default. It is drawn by the port, not taken from the game, and takes over a piece only while the game is drawing it for one player; split screen and anything the port cannot read safely stay CLASSIC. The rest of the HUD stays the game's for now. Still being tested on the console. Applies at once; kept in options.txt.", hudstyle_get, hudstyle_set, k_hud_choices),
 };
 
 /* Controller */
@@ -727,21 +841,22 @@ static int  camwalls_get(intptr_t a)
 { (void)a; const char *e = getenv("RECOMP_CAM_WALLS"); return (e && e[0] == '1'); }
 static void camwalls_set(intptr_t a, int on)
 { (void)a; options_set_int("RECOMP_CAM_WALLS", on); }
+static int ease_on(intptr_t a) { (void)a; return nv_window_pref_rstick_ease(); }
 static const DkRow k_controller_rows[] = {
     SECTION("CAMERA"),
-    CHOICE("RIGHT-STICK CAMERA", "Off: the right stick is the game's own (its first-person look). Camera: the stick turns the view and the skater's heading with it, so up on the left stick goes where the camera looks. Tracking: the stick turns the view only; the skater keeps his heading. Applies at once; kept in the settings file.", rcam_get, rcam_set, k_rcam_choices),
+    CHOICE("RIGHT-STICK CAMERA", "Off: the right stick is the game's own (its first-person look). Camera: the stick turns the view and the skater's heading with it, so up on the left stick goes where the camera looks. Tracking: the stick turns the view only; the skater keeps their heading. Applies at once; kept in the settings file.", rcam_get, rcam_set, k_rcam_choices),
     CHECK("CAMERA EASES BACK WHEN RELEASED", "After you let go of the right stick, the view drifts back behind the skater. On by default; turn it off to keep the view where you put it, and the L trigger already resets the turn. Kept in the settings file.", ease_get, ease_set),
-    CHECK("CAMERA HOLDS ITS VIEW", "With the ease back on, it only drifts home while the movement stick is also untouched: pan, let go of the right stick and keep skating, and the view stays where you put it. Off by default; turn it on to hold the view while you skate. Kept in the settings file.", hold_get, hold_set),
-    CHECK("GRAFFITI CAMERA", "On, as on the Xbox: spraying graffiti cuts the camera to frame the spot, then snaps it back behind you, and talking to someone turns the view to face them. Off: the camera stays behind your skater, but spraying no longer locks onto the spot: the lock-on is the graffiti camera itself, so turning it off removes it too; talking to someone no longer turns the view to face them. Applies at once; kept in options.txt.", grafcam_get, grafcam_set),
-    /* CAMERA WALLS row hidden for this release (Brandon, Nov 11): with
+    { "CAMERA HOLDS ITS VIEW", R_CHECK, "With the ease back on, it only drifts home while the movement stick is also untouched: pan, let go of the right stick and keep skating, and the view stays where you put it. Off by default; turn it on to hold the view while you skate. Dimmed while the ease back is off, since there is nothing to hold back. Kept in the settings file.", 0, ease_on, hold_get, hold_set, NULL, 0, NULL, NULL, NULL, NULL, 0 },
+    CHECK("GRAFFITI CAMERA", "On, as on the Xbox: spraying graffiti cuts the camera to frame the spot, then snaps it back behind you. Off: spraying graffiti no longer cuts the camera to the spot; enemy target locking still works, and talking is unchanged. Applies at once; kept in options.txt.", grafcam_get, grafcam_set),
+    /* CAMERA WALLS row hidden for this release (Nov 11): with
      * RECOMP_CAM_WALLS=1 the game crashes in gameplay (data abort in
      * view_corner); the row returns once that is diagnosed. The feature
      * and its key stay in the build, default off.
-    CHECK("CAMERA WALLS (RESTART)", "On: the game's camera is kept out of walls, so at a glancing angle scenery never swallows the view at the screen edges. Off: the game's own camera exactly, blind spots included. The fix reads this once at start, so a change here applies from the next start; kept in options.txt.", camwalls_get, camwalls_set),
+    CHECK_NS("CAMERA WALLS (RESTART)", "On: the game's camera is kept out of walls, so at a glancing angle scenery never swallows the view at the screen edges. Off: the game's own camera exactly, blind spots included. The fix reads this once at start, so a change here applies from the next start; kept in options.txt.", camwalls_get, camwalls_set),
     */
     SECTION("PAD"),
     CHECK("NINTENDO LAYOUT (A/B, X/Y)", "The face buttons by their printed names: A does what A says, and B what B says. The game's own prompts are drawn for an Xbox pad and do not move. Applies at once; kept in the settings file and options.txt.", layout_get, layout_set_row),
-    CHECKA("BOTH STICKS IN GAME MENUS (RESTART)", "The left and the right sticks both move through the game's own menus. Takes effect from the next start; kept in options.txt.", sw_get, sw_set, SW_STICKBOTH),
+    CHECKA_NS("BOTH STICKS IN GAME MENUS (RESTART)", "The left and the right sticks both move through the game's own menus. Takes effect from the next start; kept in options.txt.", sw_get, sw_set, SW_STICKBOTH),
 };
 
 /* Cheats */
@@ -886,9 +1001,9 @@ static const DkRow k_cheat_rows[] = {
     CHECK("INFINITE SPRAY CANS", "Spray cans are topped up as you play. This session only; nothing is written to the save.", cans_get, cans_set),
     BUTTON("REFILL SPRAY CANS", "Top spray cans up to 10, once. This session only.", refill_run, tp_ready),
     SECTION("TELEPORT"),
-    { "TELEPORT X", R_SLIDER, "The east-west coordinate the Teleport button moves you to. Seeded from where you are standing; left and right adjust, hold to go faster, and hold A while you adjust for steps of 1.", 0, tp_ready, NULL, NULL, NULL, 0, NULL, tp_getf, tp_setf, NULL },
-    { "TELEPORT Y", R_SLIDER, "The height the Teleport button moves you to. Seeded from where you are standing; left and right adjust, hold to go faster, and hold A while you adjust for steps of 1.", 1, tp_ready, NULL, NULL, NULL, 0, NULL, tp_getf, tp_setf, NULL },
-    { "TELEPORT Z", R_SLIDER, "The north-south coordinate the Teleport button moves you to. Seeded from where you are standing; left and right adjust, hold to go faster, and hold A while you adjust for steps of 1.", 2, tp_ready, NULL, NULL, NULL, 0, NULL, tp_getf, tp_setf, NULL },
+    { "TELEPORT X", R_SLIDER, "The east-west coordinate the Teleport button moves you to. Seeded from where you are standing; left and right adjust, hold to go faster, and hold A while you adjust for steps of 1.", 0, tp_ready, NULL, NULL, NULL, 0, NULL, tp_getf, tp_setf, NULL, 0 },
+    { "TELEPORT Y", R_SLIDER, "The height the Teleport button moves you to. Seeded from where you are standing; left and right adjust, hold to go faster, and hold A while you adjust for steps of 1.", 1, tp_ready, NULL, NULL, NULL, 0, NULL, tp_getf, tp_setf, NULL, 0 },
+    { "TELEPORT Z", R_SLIDER, "The north-south coordinate the Teleport button moves you to. Seeded from where you are standing; left and right adjust, hold to go faster, and hold A while you adjust for steps of 1.", 2, tp_ready, NULL, NULL, NULL, 0, NULL, tp_getf, tp_setf, NULL, 0 },
     BUTTON("TELEPORT TO COORDINATES", "Move to the coordinates set above, on the next game update. Your position before the jump is bookmarked, so Return can undo it. Live memory only; the save is never touched.", teleport_run, tp_ready),
     BUTTON("RETURN TO BOOKMARK", "Go back to where the last teleport started from.", bookmark_run, bookmark_ok),
     SECTION("MAP JUMPS (PROGRESS)"),
@@ -1451,7 +1566,7 @@ static const char *district_about(intptr_t a, char *buf, size_t n)
  * file's now_playing key is the store, and the setter also pushes
  * the live value into the kernel, whose own lazy seed reads the
  * same key before the first banner of a session. */
-static int  np_get(intptr_t a) { (void)a; return cfg_get("now_playing", 1); }
+static int  np_get(intptr_t a) { (void)a; if (s_np_cache < 0) s_np_cache = cfg_get("now_playing", 1) != 0; return s_np_cache; }
 static void np_set(intptr_t a, int on)
 { (void)a; on = !!on; cfg_set("now_playing", on); xbox_now_playing_enable(on); }
 static const char *np_about(intptr_t a, char *buf, size_t n)
@@ -1474,28 +1589,35 @@ static const DkRow k_music_rows[] = {
     SECTION("NOW PLAYING"),
     CHECK("SHOW TRACK NAMES", "Show the name of each track you chose as it starts, in a small panel above the health bar.", np_get, np_set),
     INFO("ABOUT NOW PLAYING", "When the banner appears, and where its names come from.", np_about),
+    /* The two summary rows lead the section they summarise: under
+     * the last district head they read as Benten-cho's own, and the
+     * head above SHIBUYA-CHO was otherwise empty (a JUMP stop with
+     * nothing on it). */
     SECTION("DISTRICT SOUNDTRACKS"),
-    SECTION("SHIBUYA-CHO"),
-    CHOICEA("Shibuya Terminal", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 0, NULL),
-    CHOICEA("Chuo Street", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 1, NULL),
-    CHOICEA("Dogenzaka Hill", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 2, NULL),
-    CHOICEA("Hikage Street", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 3, NULL),
-    SECTION("KOGANE-CHO"),
-    CHOICEA("Rokkaku-dai Heights", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 4, NULL),
-    CHOICEA("Tokyo Underground Sewage Facility", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 5, NULL),
-    CHOICEA("Kibogaoka Hill", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 6, NULL),
-    CHOICEA("Bottom Point of the Sewage Facility", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 7, NULL),
-    CHOICEA("Fortified Residential Zone", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 8, NULL),
-    SECTION("BENTEN-CHO"),
-    CHOICEA("99th Street", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 9, NULL),
-    CHOICEA("Sky Dinosaurian Square", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 10, NULL),
-    CHOICEA("Rokkaku Expo Stadium", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 11, NULL),
-    CHOICEA("Highway Zero", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 12, NULL),
-    CHOICEA("Skyscraper District", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 13, NULL),
     INFO("DISTRICT STATUS", "Which areas have an assignment, and what will play.", district_status),
     INFO("ABOUT DISTRICT SOUNDTRACKS", "How area assignments take effect, and how they rank against your other picks.", district_about),
+    /* Area names in capitals, as every other label is: in mixed
+     * case they were the menu's only lower-case labels, and the
+     * GRAFFITI help title could not letter them. */
+    SECTION("SHIBUYA-CHO"),
+    CHOICEA("SHIBUYA TERMINAL", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 0, NULL),
+    CHOICEA("CHUO STREET", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 1, NULL),
+    CHOICEA("DOGENZAKA HILL", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 2, NULL),
+    CHOICEA("HIKAGE STREET", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 3, NULL),
+    SECTION("KOGANE-CHO"),
+    CHOICEA("ROKKAKU-DAI HEIGHTS", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 4, NULL),
+    CHOICEA("TOKYO UNDERGROUND SEWAGE FACILITY", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 5, NULL),
+    CHOICEA("KIBOGAOKA HILL", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 6, NULL),
+    CHOICEA("BOTTOM POINT OF THE SEWAGE FACILITY", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 7, NULL),
+    CHOICEA("FORTIFIED RESIDENTIAL ZONE", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 8, NULL),
+    SECTION("BENTEN-CHO"),
+    CHOICEA("99TH STREET", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 9, NULL),
+    CHOICEA("SKY DINOSAURIAN SQUARE", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 10, NULL),
+    CHOICEA("ROKKAKU EXPO STADIUM", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 11, NULL),
+    CHOICEA("HIGHWAY ZERO", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 12, NULL),
+    CHOICEA("SKYSCRAPER DISTRICT", "The first music this area plays when you enter it: DEFAULT (the game's own music), one of the game's tracks or sets, or one of your custom files. Left and right stage a pick; open the list and select it to set it. Kept in the settings file.", district_get, district_set, s_district_choices, 13, NULL),
     SECTION("AUDIO"),
-    CHECKA("MUTE (RESTART)", "Silence ALL of the game's audio, music and sound effects alike. It applies from the next start: flipping it now changes nothing you hear this session, and the state shown is the one the next start will use. Kept in options.txt.", sw_get, sw_set, SW_MUTE),
+    CHECKA_NS("MUTE (RESTART)", "Silence ALL of the game's audio, music and sound effects alike. It applies from the next start: flipping it now changes nothing you hear this session, and the state shown is the one the next start will use. Kept in options.txt.", sw_get, sw_set, SW_MUTE),
 };
 
 /* Developer */
@@ -1759,7 +1881,7 @@ static void rebuild_run(intptr_t a)
 static const DkRow k_dev_rows[] = {
     INFO("STATUS", "What the renderer has been doing: frames and draws a second, counted over the last second or so.", status_value),
     SECTION("LIVE SESSION"),
-    CHECKA("DEBUG SERVER (RESTART)", "A TCP server on port 6543, for the development machine: the run's log as it is written, files under the app folder, controller presses injected into the game, and the port's own server commands (help lists them once connected). There is no password: anyone on the local network who can reach the port can use it, so leave it off unless you are testing. From the next start; kept in options.txt.", sw_get, sw_set, SW_DKSERVER),
+    CHECKA_NS("DEBUG SERVER (RESTART)", "A TCP server on port 6543, for the development machine: the run's log as it is written, files under the app folder, controller presses injected into the game, and the port's own server commands (help lists them once connected). There is no password: anyone on the local network who can reach the port can use it, so leave it off unless you are testing. From the next start; kept in options.txt.", sw_get, sw_set, SW_DKSERVER),
     CHECK("START IN 99TH STREET", "At the title, load the hidden 99th Street test stage instead of Shibuya Terminal. Read when a stage loads; a confirmation is asked each time it is changed.", redirect_get, redirect_set),
     SECTION("LIVE COMPARE"),
     CHECK("DRAW NOTHING", "Count every draw and draw none of them: clears and presents keep running, so the screen shows the cleared frame while everything but the GPU drawing work keeps costing what it costs. Applies at once; kept in options.txt.", nodraw_get, nodraw_set),
@@ -1769,15 +1891,15 @@ static const DkRow k_dev_rows[] = {
     CHOICE("TEXTURE CHECK EVERY", "How often a settled texture is checked against the game's memory. Every frame is the safest and the dearest; every 4 frames is the normal way. Applies at once; kept in options.txt.", texevery_get, texevery_set, k_texevery_choices),
     CHOICE("HITCH LOG THRESHOLD", "How slow a frame must be before the log names it a hitch and records what every thread was doing. 17 ms catches frames under about 60 fps; 50 ms is the normal way. Applies at once; kept in options.txt.", hitch_get, hitch_set, k_hitch_choices),
     CHOICE("GPU SLOW-FRAME LOG", "Log a line naming the targets of any frame whose GPU time passes the chosen threshold. Applies at once; kept in options.txt.", gpu_get, gpu_set, k_gpu_choices),
-    SECTION("DIAGNOSTICS (RESTART)"),
+    SECTION_NS("DIAGNOSTICS (RESTART)"),
     CHECKA("RUN LOG", "Keep the run's log file. From the next start; kept in options.txt.", sw_get, sw_set, SW_LOG),
     CHECKA("LOG DIRECT", "Write the log straight to the file instead of buffering it. From the next start; kept in options.txt.", sw_get, sw_set, SW_LOGDIR),
     CHECKA("SAMPLER", "Sample where the engine's threads spend their time (a CPU sampler: each thread's program counter is read every 2 ms, and the busiest addresses land in the log every 10 seconds). From the next start; kept in options.txt.", sw_get, sw_set, SW_SAMPLE),
     CHECKA("PUSHBUFFER CALL SNAPSHOT", "Snapshot pushbuffer calls in the profile. From the next start; kept in options.txt.", sw_get, sw_set, SW_CALLSNAP),
     CHECKA("SPIN LOG", "Log the guest's make-space spin poll, once a second. It does nothing unless FAST GPU (ENGINE section) is also on. From the next start; kept in options.txt.", sw_get, sw_set, SW_SPIN),
-    CHECKA("GPU FENCE BLOCK LOG", "Dump the GPU fence block (its address and 24 words, raw) to the log once a second, so a run's semaphore state can be eyeballed. In this build that is all the switch does: the semaphore-release logging it is named for lives in the other pushbuffer executor, which this build does not use. From the next start; kept in options.txt.", sw_get, sw_set, SW_SEMLOG),
+    CHECKA("GPU FENCE BLOCK DUMP", "Dump the GPU fence block (its address and 24 words, raw) to the log once a second, so a run's semaphore state can be eyeballed. In this build that is all the switch does: the semaphore-release logging its options.txt key is named for lives in the other pushbuffer executor, which this build does not use. From the next start; kept in options.txt.", sw_get, sw_set, SW_SEMLOG),
     CHECKA("FENCE WAIT LOG", "Log each time the game waits on a GPU fence: the value it waited for, how far the renderer had got, and how long the wait ran. From the next start; kept in options.txt.", sw_get, sw_set, SW_FENCELOG),
-    SECTION("ENGINE (RESTART)"),
+    SECTION_NS("ENGINE (RESTART)"),
     CHECKA("FAST GPU", "Acknowledge the GPU's work without waiting for the full flush. From the next start; kept in options.txt.", sw_get, sw_set, SW_FASTGPU),
     CHECKA("RENDERER ON ITS OWN THREAD", "The renderer records GPU calls on its own core while the game thread walks the pushbuffer. From the next start; kept in options.txt.", dksw_get, dksw_set, DK_THREAD),
     CHECKA("DATA RING CPU-CACHED", "The ring that carries vertices and textures to the GPU sits in CPU-cached memory. From the next start; kept in options.txt.", dksw_get, dksw_set, DK_CACHED),
@@ -1796,18 +1918,18 @@ static const DkRow k_dev_rows[] = {
     CHECKA("STORED ALPHA", "Let drawing write the render target's alpha channel again, as it did before the fix. The boost dash's heat haze reads that alpha back, so off is the correct setting for playing; on is only for comparing the two. From the next start; kept in options.txt.", dksw_get, dksw_set, DK_SURFALPHA),
     CHOICE("TEXTURE MEMORY", "How much GPU memory textures may hold before the oldest are evicted to make room. From the next start; kept in options.txt.", texmb_get, texmb_set, k_texmb_choices),
     BUTTON("REBUILD SHADER PACK", "Delete dk_shaders.pak and dk_keys.bin so the next start recompiles every shader from the game. A confirmation is asked first.", rebuild_run, NULL),
-    SECTION("EXECUTOR (RESTART)"),
+    SECTION_NS("EXECUTOR (RESTART)"),
     CHECKA("PB WALK FIX", "Walk a pushbuffer end marker's recorded size instead of believing the marker. Turning it off brings back the torn tail a run can end on, so only for comparing. From the next start; kept in options.txt.", sw_get, sw_set, SW_WALKFIX),
     CHECKA("PB TAIL SCAN", "Scan a pushbuffer's tail for the words its end marker missed, so nothing at the end of a buffer is lost. From the next start; kept in options.txt.", sw_get, sw_set, SW_TAILSCAN),
     CHECKA("PB BULK INDEX RUNS", "Copy long runs of index writes in one go instead of word by word. From the next start; kept in options.txt.", sw_get, sw_set, SW_BULK),
     CHECKA("PB SKIP CALLS", "Skip guest call values while scanning a pushbuffer instead of treating them as commands. From the next start; kept in options.txt.", sw_get, sw_set, SW_NOCALL),
     CHECKA("PB SURVEY", "Log pushbuffer shapes whole instead of walking them command by command: a survey tool for counting, not a playing mode. From the next start; kept in options.txt.", sw_get, sw_set, SW_PBSCAN),
-    CHECKA("EAGER PB COPY", "Answer the game's GPU acknowledgement from the command word alone, the moment it changes, instead of after the walk. Off is the normal way. From the next start; kept in options.txt.", sw_get, sw_set, SW_EAGER),
+    CHECKA("EAGER PB COPY", "While the walk runs, copy any ring words the game has just handed over and move the read pointer on as soon as they are copied, instead of once per lap. It does nothing unless FAST GPU (ENGINE section) is also on. Off is the normal way. From the next start; kept in options.txt.", sw_get, sw_set, SW_EAGER),
     CHECKA("ACK THREAD PRIORITY", "Run the acknowledgement thread at top priority, so fence waits are answered as soon as the GPU state moves. From the next start; kept in options.txt.", sw_get, sw_set, SW_ACKPRIO),
-    CHECKA("FENCE MIRROR", "Mirror the GPU semaphore values into guest memory from the acknowledgement thread. Off in this build: the executor writes the real values itself. From the next start; kept in options.txt.", sw_get, sw_set, SW_FENCEMIRROR),
+    CHECKA("FENCE MIRROR", "Mirror the GPU semaphore values into guest memory from the acknowledgement thread. Off in this build: the executor writes the real values itself. On answers every fence before the work behind it is read, which lets the game rewrite buffers that are still being drawn, so only for comparing. From the next start; kept in options.txt.", sw_get, sw_set, SW_FENCEMIRROR),
 };
 
-/* Page order (build I, Brandon's call): Display first -- it is
+/* Page order (build I): Display first -- it is
  * the page a player opening the menu usually wants -- and the
  * info page last. The info page was "FILE" until build I: its
  * rows are the build / renderer / about read-outs plus reset and
@@ -1917,7 +2039,7 @@ void xbox_MenuSetOpen(int on)
  * state is not a setting and is left alone: the music mix and any
  * latched track, the spray-can cheat, the teleport coordinates and
  * bookmark. Lines in the shipped options.txt that this build's menu
- * has no row for (shader_cache, RECOMP_WIDE_FX_FULL,
+ * has no row for (shader_cache,
  * RECOMP_GL_CRC32HASH -- GL-build settings) are likewise untouched. */
 static void reset_apply(void)
 {
@@ -1928,17 +2050,30 @@ static void reset_apply(void)
     fps_set(0, 0);          /* show_fps=0 */
     fpsms_set(0, 0);        /* show_fps_ms=0 */
     fpsdrw_set(0, 0);       /* show_fps_drw=0 */
+    gpubudget_set(0, 2);    /* 14 MS: scale_mode_read's own default */
+    look_set(0, 1);         /* GRAFFITI: the default look */
     /* Graphics */
-    wide_set(0, 1);         /* widescreen=1: the shipped file's filled screen */
+    wide_set(0, 1);         /* STRETCH: widescreen=1, stretch=1, the shipped file's filled screen */
+    wshud_set(0, 1);        /* HUD at the screen edges: on unless RECOMP_WS_HUD=0 */
+    wshold_set(0, 1);       /* hold 4:3 screens: on unless RECOMP_WS_HOLD43=0 */
+    wscull_set(0, 0);       /* wide culling: opt-in, off unless RECOMP_WS_CULLING=1 */
     aniso_set(0, 2);        /* 4X: the shipped aniso=4 */
     postcrt_set(0, 0);       /* post-processing off: the shipped defaults */
     postvig_set(0, 0);
     postaa_set(0, 0);
     postsharp_set(0, 0);
+    hudstyle_set(0, 1);      /* DECK, the HUD default; CLASSIC the only other choice */
     /* Controller */
     rcam_set_mode(1);       /* CAMERA */
-    rcam_set_ease(0);
-    rcam_set_hold(1);
+    /* The fresh-install values since 1d20c66 (ease back on, hold view
+     * off); reset still had the pre-Nov 11 pair, so it flipped both
+     * away from what a new card starts with. */
+    rcam_set_ease(1);
+    rcam_set_hold(0);
+    grafcam_set(0, 1);      /* the shipped RECOMP_CAM_GRAFFITI=1 */
+    /* The hidden CAMERA WALLS row: the shipped =0, and the only safe
+     * value while =1 crashes in gameplay. */
+    camwalls_set(0, 0);
     layout_set(0);          /* nintendo_layout=0 */
     switch_reset(&k_sw[SW_STICKBOTH], 0);
     /* Cheats */
@@ -2104,7 +2239,7 @@ int dk_menu_row_nchoices(const DkRow *r) { return row_nchoices(r); }
 
 unsigned dk_menu_row_flags(const DkRow *r)
 {
-    unsigned f = 0;
+    unsigned f = r->flags;
     if (r->set == music_set) f |= DK_ROW_F_MUSIC;
     if (r->set == track_set) f |= DK_ROW_F_TRACK;
     if (r->set == custom_set) f |= DK_ROW_F_CUSTOM;

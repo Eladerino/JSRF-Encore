@@ -24,6 +24,8 @@ add_library(xbox_nv2a_dk STATIC
     dk_compile.c
     dk_gen.c
     dk_xbe_scan.c
+    # The HUD styles' shapes and lettering (HUD STYLE in the menu).
+    dk_hudkit.c
     # The settings menu's front-end: Dear ImGui (vendored under imgui/,
     # the version SwitchWakerHD's overlay runs) on a hand-written
     # deko3d backend, both adapted from that overlay (see imgui/
@@ -85,3 +87,13 @@ string(SUBSTRING "${_dk_gen_all}" 0 16 DK_GEN_STAMP)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_dk_gen_deps})
 target_compile_definitions(xbox_nv2a_dk PRIVATE DK_GEN_STAMP=0x${DK_GEN_STAMP}ull)
 message(STATUS "deko3d shader generators: stamp ${DK_GEN_STAMP}")
+
+# Embedded shaders: the header must match the GLSL (see the check).
+set(NV2A_DK_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+include(${CMAKE_CURRENT_SOURCE_DIR}/shaders/check_shaders.cmake)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nv2a_vs.glsl
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nv2a_fs.glsl
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nv2a_vs_fixed.glsl
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nv2a_dk_shaders.stamp
+    ${CMAKE_CURRENT_SOURCE_DIR}/nv2a_dk_shaders.h)

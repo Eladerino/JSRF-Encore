@@ -53,3 +53,11 @@ with open(sys.argv[5], "w") as out:
 print("wrote %s: vertex %d, fragment %d, fixed vertex %d (texgen %d) bytes"
       % (sys.argv[5], len(vs), len(fs), len(vsf), len(vsftg)))
 EOF
+
+# The stamp the build checks (check_shaders.cmake): sources and header
+# move together, or the configure fails.
+{
+    echo "# sha256 of the GLSL sources and the header shaders/build.sh made from them"
+    (cd "$HERE/.." && sha256sum shaders/nv2a_vs.glsl shaders/nv2a_fs.glsl shaders/nv2a_vs_fixed.glsl nv2a_dk_shaders.h)
+} > "$HERE/nv2a_dk_shaders.stamp"
+echo "wrote $HERE/nv2a_dk_shaders.stamp"

@@ -26,6 +26,8 @@
 // now; the settings stores are plain files and the engine requests
 // are the same cross-thread latches the core always used.
 
+#include <cfloat>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -38,6 +40,7 @@
 #include "nv2a_dk_menu.h"
 #include "nv2a_dk_menu_skin.h"
 #include "nv2a_dk_menu_state.h"
+#include "dk_hudkit.h"
 
 #if defined(XBOXRECOMP_DK_MENU)
 
@@ -120,6 +123,32 @@ float g_choice_w = 0.0f;
 int g_modal_shown = DK_ACT_NONE;
 bool g_modal_fresh = false;
 float g_hold_l = 0.0f, g_hold_r = 0.0f;  // slider keys' hold time, for the step size
+int g_jump_row = -1;     // GRAFFITI: the section ZL/ZR stepped to, scrolled to the top once drawn
+int g_reveal_row = -1;   // a page entry owes this row a scroll into full view
+float g_choice_row_y0 = 0.0f;  // the choice row's top, so a list can open above it
+float g_body_y0 = 0.0f, g_body_y1 = 0.0f;  // the rows/help body, screen y: a choice list stays inside it
+
+/* GSP_CHOICE_BOX_BEGIN: where a choice list goes, pure so the host
+ * test can extract it. Below its row when it fits there, above the
+ * row when it only fits there, otherwise clamped inside the body;
+ * a list taller than the body is capped to the body and scrolls.
+ * It never covers the header or the footer. */
+struct ChoiceBox { float y, h; bool capped; };
+ChoiceBox choice_box(float row_y0, float row_y1, float list_h,
+                     float body_y0, float body_y1, float gap)
+{
+    const float body_h = body_y1 - body_y0;
+    if (body_h <= 0.0f) return {row_y1 + gap, list_h, false};
+    if (list_h >= body_h) return {body_y0, body_h, true};
+    float y;
+    if (row_y1 + gap + list_h <= body_y1) y = row_y1 + gap;
+    else if (row_y0 - gap - list_h >= body_y0) y = row_y0 - gap - list_h;
+    else y = body_y1 - list_h;
+    if (y < body_y0) y = body_y0;
+    if (y + list_h > body_y1) y = body_y1 - list_h;
+    return {y, list_h, false};
+}
+/* GSP_CHOICE_BOX_END */
 
 /* SwitchWakerHD's font recipe (runtime/src/platform/
  * overlay_switch.cpp, load_font): the console's own shared font,
@@ -253,9 +282,12 @@ void feed_input(ImGuiIO &io, uint32_t buttons)
         { DK_MENU_CANCEL, ImGuiKey_GamepadFaceRight },
         { DK_MENU_TAB_LEFT, ImGuiKey_GamepadL1 },
         { DK_MENU_TAB_RIGHT, ImGuiKey_GamepadR1 },
+        { DK_MENU_SEC_PREV, ImGuiKey_GamepadL2 },
+        { DK_MENU_SEC_NEXT, ImGuiKey_GamepadR2 },
     };
     uint32_t changed = buttons ^ g_prev_buttons;
     static bool cancel_fed;
+    static bool sec_fed[2];
     for (const auto &m : kMap) {
         if (!(changed & m.bit))
             continue;
@@ -274,6 +306,19 @@ void feed_input(ImGuiIO &io, uint32_t buttons)
                 io.AddKeyEvent(m.key, false);
                 cancel_fed = false;
             }
+            continue;
+        }
+        if (m.bit == DK_MENU_SEC_PREV || m.bit == DK_MENU_SEC_NEXT) {
+            /* Section steps are GRAFFITI's alone: CLASSIC never sees
+             * L2/R2 at all (vendored ImGui has no nav use for them
+             * today, and this keeps it that way). A forwarded press
+             * always gets its release, even if the look changed
+             * while the trigger was held. IsKeyPressed(..., false)
+             * at the step site makes a hold one step, no repeat. */
+            bool &fed = sec_fed[m.bit == DK_MENU_SEC_NEXT ? 1 : 0];
+            if (buttons & m.bit) {
+                if (dk_menu_look() == 1) { io.AddKeyEvent(m.key, true); fed = true; }
+            } else if (fed) { io.AddKeyEvent(m.key, false); fed = false; }
             continue;
         }
         io.AddKeyEvent(m.key, (buttons & m.bit) != 0);
@@ -295,6 +340,343 @@ void plate(const char *label, ImVec2 size, ImVec4 bg, ImVec4 fg)
     ImGui::PopStyleColor(4);
 }
 
+/* ── The GRAFFITI look (MENU LOOK on the Display page) ──
+ * The approved proposal's layout, drawn in the Remade HUD's own
+ * design so the menu and the HUD read as one piece: the title and
+ * the heads are lettered (bold, leaning, keylined in ink with a
+ * shadow under), the rule under the title is a sprayed stroke that
+ * drips, the tabs and the HELP mark are the HUD's slanted plates
+ * with a corner cut, section heads sit on the HUD's black label
+ * strip with its three bar marks, the focused row is a sprayed band
+ * in the HUD's yellow, read-outs sit on a black strip in cyan like
+ * the race timer, and long pages get a JUMP strip that ZL and ZR
+ * step through. CLASSIC never reaches any of this. */
+
+/* The Remade HUD's palette, dk_hudkit.c's C_* values (PR #19), so a
+ * colour means the same thing on the HUD and in the menu: yellow is
+ * yours and live (the open tab, the focused row, a value, a
+ * next-start note), cyan is movement and place (the JUMP strip, ON,
+ * the read-out, the stripe), black carries the rest, and every shape
+ * is keylined in ink with a shadow under it. */
+constexpr ImVec4 kHkInk{12 / 255.0f, 12 / 255.0f, 18 / 255.0f, 1.0f};
+constexpr ImVec4 kHkShadow{0.0f, 0.0f, 0.0f, 110 / 255.0f};
+constexpr ImVec4 kHkStrip{10 / 255.0f, 10 / 255.0f, 14 / 255.0f, 228 / 255.0f};
+constexpr ImVec4 kHkEmpty{58 / 255.0f, 60 / 255.0f, 70 / 255.0f, 235 / 255.0f};
+constexpr ImVec4 kHkWhite{248 / 255.0f, 248 / 255.0f, 242 / 255.0f, 1.0f};
+constexpr ImVec4 kHkYelT{255 / 255.0f, 230 / 255.0f, 70 / 255.0f, 1.0f};
+constexpr ImVec4 kHkYelB{246 / 255.0f, 172 / 255.0f, 0.0f, 1.0f};
+constexpr ImVec4 kHkCyanT{124 / 255.0f, 238 / 255.0f, 255 / 255.0f, 1.0f};
+constexpr ImVec4 kHkCyanB{16 / 255.0f, 172 / 255.0f, 226 / 255.0f, 1.0f};
+/* v4: the window itself. The HUD has no teal; its plates are black
+ * lit at the top, so the frame is the same black a step lighter than
+ * the panes (kHkStrip) it holds, which keeps the two apart without a
+ * second colour. The red is the HUD's danger red, kept to the
+ * caution stripe of a confirmation that can move story progress. */
+constexpr ImVec4 kHkFrameT{34 / 255.0f, 35 / 255.0f, 44 / 255.0f, 242 / 255.0f};
+constexpr ImVec4 kHkFrameB{17 / 255.0f, 17 / 255.0f, 23 / 255.0f, 242 / 255.0f};
+constexpr ImVec4 kHkRed{232 / 255.0f, 40 / 255.0f, 52 / 255.0f, 1.0f};
+
+ImVec4 mix(ImVec4 a, ImVec4 b, float t)
+{
+    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
+}
+
+/* Lean the vertices dl gained since vtx0 forward about the baseline
+ * y: neither font has an italic, so lettering gets its lean by
+ * shearing what was drawn, the way a faux italic is made. */
+void shear_since(ImDrawList *dl, int vtx0, float y, float k)
+{
+    for (int i = vtx0; i < dl->VtxBuffer.Size; i++) {
+        ImVec2 &q = dl->VtxBuffer[i].pos;
+        q.x += (y - q.y) * k;
+    }
+}
+
+/* Lettering takes the game's font when the skin is live and covers
+ * the string (the same gate every skin text site uses). */
+bool game_letters(const char *s) { return dk_menu_skin_ok() && dk_menu_game_text_covered(s); }
+
+/* Bold, leaning lettering: s at size, top-left at pos. Bold is a
+ * second pass a hair to the right (neither font ships a bold face);
+ * the lean is shear_since about the letters' foot. The game font is
+ * drawn at three quarters of size, its ink height for a line that
+ * tall. Returns the advance. */
+float letter_w(const char *s, float size, float u)
+{
+    if (game_letters(s)) return dk_menu_game_text_width(s, size * 0.75f) + 0.7f * u;
+    return ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, s).x + 0.7f * u;
+}
+float letter(ImDrawList *dl, ImVec2 pos, const char *s, float size, ImU32 col, float u)
+{
+    const int v0 = dl->VtxBuffer.Size;
+    const float bold = 0.7f * u * (size > 24.0f * u ? 1.6f : 1.0f);
+    float foot;
+    if (game_letters(s)) {
+        const float ink = size * 0.75f;
+        const ImVec2 p(pos.x, pos.y + (size - ink) * 0.5f);
+        dk_menu_draw_game_text(dl, p, s, ink, col);
+        dk_menu_draw_game_text(dl, ImVec2(p.x + bold, p.y), s, ink, col);
+        foot = p.y + ink;
+    } else {
+        ImFont *f = ImGui::GetFont();
+        dl->AddText(f, size, pos, col, s);
+        dl->AddText(f, size, ImVec2(pos.x + bold, pos.y), col, s);
+        foot = pos.y + size * 0.82f;
+    }
+    shear_since(dl, v0, foot, 0.21f);
+    return letter_w(s, size, u);
+}
+
+/* The HUD's shapes, as dk_hudkit.c builds them. hk_para: a w x h
+ * shape whose top sits lean right of its bottom, the slant every HUD
+ * piece shares. hk_cut: the same with the top right and bottom left
+ * corners cut by c, the HUD's tile and digit cut. Corners run
+ * clockwise from the top left. */
+int hk_para(ImVec2 *o, float x, float y, float w, float h, float lean)
+{
+    o[0] = ImVec2(x + lean, y); o[1] = ImVec2(x + w + lean, y);
+    o[2] = ImVec2(x + w, y + h); o[3] = ImVec2(x, y + h);
+    return 4;
+}
+int hk_cut(ImVec2 *o, float x, float y, float w, float h, float lean, float c)
+{
+    const float s = lean / h;  /* the right and left sides' run per unit of height */
+    o[0] = ImVec2(x + lean, y);
+    o[1] = ImVec2(x + w + lean - c, y);
+    o[2] = ImVec2(x + w + lean - s * c, y + c);
+    o[3] = ImVec2(x + w, y + h);
+    o[4] = ImVec2(x + c, y + h);
+    o[5] = ImVec2(x + s * c, y + h - c);
+    return 6;
+}
+
+/* A convex shape grown by k on every side, each side moved out along
+ * its own normal (a mitred offset), so a keyline is k thick all
+ * round however the sides slant: dk_hudkit.c's para_grow, for any
+ * corner count. */
+void hk_grow(const ImVec2 *p, int n, float k, ImVec2 *o)
+{
+    for (int i = 0; i < n; i++) {
+        const ImVec2 a = p[(i + n - 1) % n], b = p[i], c = p[(i + 1) % n];
+        const float l0 = sqrtf((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+        const float l1 = sqrtf((c.x - b.x) * (c.x - b.x) + (c.y - b.y) * (c.y - b.y));
+        const ImVec2 n0((b.y - a.y) / l0, -(b.x - a.x) / l0), n1((c.y - b.y) / l1, -(c.x - b.x) / l1);
+        const float d = 1.0f + n0.x * n1.x + n0.y * n1.y;
+        o[i] = ImVec2(b.x + (n0.x + n1.x) / d * k, b.y + (n0.y + n1.y) / d * k);
+    }
+}
+
+/* A HUD plate: the shadow down and right, the ink keyline, then the
+ * paint, lit at the top (ct) and shaded at the bottom (cb), the
+ * HUD's whole cel shade. The face is laid in cb with ImGui's
+ * antialiased fill first, so the slanted edges stay smooth, and the
+ * shade goes over it as one vertex-coloured fan. */
+void hk_shape(ImDrawList *dl, const ImVec2 *p, int n, float k, ImVec4 ct, ImVec4 cb, bool shadow = true)
+{
+    ImVec2 g[8], sh[8];
+    hk_grow(p, n, k, g);
+    if (shadow) {
+        for (int i = 0; i < n; i++) sh[i] = ImVec2(g[i].x + k * 1.4f, g[i].y + k * 1.4f);
+        dl->AddConvexPolyFilled(sh, n, u32(kHkShadow));
+    }
+    if (k > 0.0f) dl->AddConvexPolyFilled(g, n, u32(kHkInk));
+    dl->AddConvexPolyFilled(p, n, u32(cb));
+    if (ct.x == cb.x && ct.y == cb.y && ct.z == cb.z && ct.w == cb.w) return;
+    float y0 = p[0].y, y1 = p[0].y;
+    for (int i = 1; i < n; i++) { y0 = p[i].y < y0 ? p[i].y : y0; y1 = p[i].y > y1 ? p[i].y : y1; }
+    const ImVec2 uv = dl->_Data->TexUvWhitePixel;
+    dl->PrimReserve((n - 2) * 3, n);
+    const ImDrawIdx i0 = ImDrawIdx(dl->_VtxCurrentIdx);
+    for (int i = 1; i + 1 < n; i++) {
+        dl->PrimWriteIdx(i0);
+        dl->PrimWriteIdx(ImDrawIdx(i0 + i));
+        dl->PrimWriteIdx(ImDrawIdx(i0 + i + 1));
+    }
+    for (int i = 0; i < n; i++)
+        dl->PrimWriteVtx(p[i], uv, u32(mix(ct, cb, y1 > y0 ? (p[i].y - y0) / (y1 - y0) : 0.0f)));
+}
+
+/* The black strip every HUD label sits on (the area name's), with
+ * three white bar marks at its head: the game's own way of framing a
+ * line of text, drawn as a shape. Returns where the text starts. */
+float hk_strip(ImDrawList *dl, float x, float y, float w, float h, float u)
+{
+    ImVec2 p[4], s[4];
+    const float lean = h * 0.30f, m = h / 18.0f;  /* the bar marks scale with the strip */
+    hk_para(p, x, y, w, h, lean);
+    for (int i = 0; i < 4; i++) s[i] = ImVec2(p[i].x + 1.6f * u, p[i].y + 1.6f * u);
+    dl->AddConvexPolyFilled(s, 4, u32(kHkShadow));
+    dl->AddConvexPolyFilled(p, 4, u32(kHkStrip));
+    for (int i = 0; i < 3; i++) {
+        ImVec2 q[4];
+        hk_para(q, x + (5.0f + i * 3.6f) * m * u, y + h * 0.22f, 1.7f * m * u, h * 0.56f, h * 0.56f * 0.30f);
+        dl->AddConvexPolyFilled(q, 4, u32(kHkWhite));
+    }
+    return x + (5.0f + 3 * 3.6f + 3.0f) * m * u;
+}
+
+/* The Remade HUD's spray can, the one beside its can counter
+ * (dk_hudkit.c's can_icon), drawn the same way from shapes at size s
+ * (s = 1 is the HUD's 14 x 24 can): an ink keyline, the yellow body
+ * lit at the top, the white shoulder and nozzle, and the ink band.
+ * GRAFFITI's row pointer: it is our own drawing,
+ * so the pointer needs no game files and matches the HUD on screen. */
+void hk_can(ImDrawList *dl, float x, float y, float s)
+{
+    const float cw = 14.0f * s, ch = 24.0f * s, k = 2.0f * s;
+    const ImVec2 sc(x + cw * 0.5f, y + 6.0f * s);  /* the shoulder's centre */
+    const ImU32 ink = u32(kHkInk);
+    dl->AddRectFilled(ImVec2(x - k, sc.y - k), ImVec2(x + cw + k, y + ch + k), ink);
+    dl->AddEllipseFilled(sc, ImVec2(cw * 0.5f + k, 4.0f * s + k), ink);
+    dl->AddRectFilled(ImVec2(x + cw * 0.35f - k, y - k), ImVec2(x + cw * 0.65f + k, y + 4.0f * s + k), ink);
+    dl->AddRectFilledMultiColor(ImVec2(x, sc.y), ImVec2(x + cw, y + ch), u32(kHkYelT), u32(kHkYelT),
+                                u32(kHkYelB), u32(kHkYelB));
+    /* The shoulder, white at its top fading into the body's yellow:
+     * one vertex-coloured fan, as in hk_shape. */
+    {
+        enum { N = 24 };
+        const float rx = cw * 0.5f, ry = 4.0f * s;
+        const ImVec2 uv = dl->_Data->TexUvWhitePixel;
+        dl->PrimReserve((N - 2) * 3, N);
+        const ImDrawIdx i0 = ImDrawIdx(dl->_VtxCurrentIdx);
+        for (int i = 1; i + 1 < N; i++) {
+            dl->PrimWriteIdx(i0);
+            dl->PrimWriteIdx(ImDrawIdx(i0 + i));
+            dl->PrimWriteIdx(ImDrawIdx(i0 + i + 1));
+        }
+        for (int i = 0; i < N; i++) {
+            const float a = 6.2831853f * float(i) / float(N);
+            const ImVec2 q(sc.x + rx * cosf(a), sc.y + ry * sinf(a));
+            dl->PrimWriteVtx(q, uv, u32(mix(kHkWhite, kHkYelT, (q.y - (sc.y - ry)) / (2.0f * ry))));
+        }
+    }
+    dl->AddRectFilled(ImVec2(x + cw * 0.35f, y), ImVec2(x + cw * 0.65f, y + 4.0f * s), u32(kHkWhite));
+    dl->AddRectFilled(ImVec2(x, y + 14.0f * s), ImVec2(x + cw, y + 17.5f * s), ink);
+}
+
+/* Lettering with the HUD's finish: a drop shadow, an ink keyline all
+ * round (the letter drawn in ink at eight offsets), then the colour.
+ * Returns the advance. */
+float hk_letter(ImDrawList *dl, ImVec2 pos, const char *s, float size, ImU32 col, float u)
+{
+    const float k = size * 0.055f > 1.2f * u ? size * 0.055f : 1.2f * u;
+    letter(dl, ImVec2(pos.x + k * 1.3f, pos.y + k * 1.5f), s, size, u32(kHkShadow), u);
+    for (int d = 0; d < 8; d++) {
+        const float a = 0.7853982f * float(d);
+        letter(dl, ImVec2(pos.x + k * cosf(a), pos.y + k * sinf(a)), s, size, u32(kHkInk), u);
+    }
+    return letter(dl, pos, s, size, col, u);
+}
+
+/* A small seeded random source: a stroke's ragged edge and its runs
+ * are a fixed function of the seed, so paint holds still frame to
+ * frame instead of crawling. */
+struct Speckle {
+    unsigned h;
+    explicit Speckle(unsigned seed) : h(2166136261u ^ (seed * 16777619u)) { next(); }
+    float next() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return float(h & 1023) / 1023.0f; }
+};
+
+/* A stroke of spray paint over p0..p1, its colour running from ca
+ * at the left through cm (if given) to cb at the right: short slices
+ * whose top and bottom wander by jit, the way a hand-held can leaves
+ * an edge, never ruled; a soft overspray os past the edge; and,
+ * if tail > 0, a fade where the can moved off at the right. */
+ImVec4 stroke_col(ImVec4 ca, const ImVec4 *cm, ImVec4 cb, float t)
+{
+    if (!cm) return mix(ca, cb, t);
+    return t < 0.5f ? mix(ca, *cm, t * 2.0f) : mix(*cm, cb, t * 2.0f - 1.0f);
+}
+void spray_stroke(ImDrawList *dl, ImVec2 p0, ImVec2 p1, ImVec4 ca, const ImVec4 *cm, ImVec4 cb,
+                  unsigned seed, float u, float jit, float os, float tail)
+{
+    Speckle rnd(seed);
+    const float w = p1.x - p0.x;
+    if (w <= 0.0f) return;
+    const float xt = tail > 0.0f && p1.x - tail > p0.x ? p1.x - tail : p1.x;
+    const float sw = 5.0f * u;
+    for (float x = p0.x; x < p1.x; x += sw) {
+        const float x1 = x + sw < p1.x ? x + sw : p1.x;
+        ImVec4 c0 = stroke_col(ca, cm, cb, (x - p0.x) / w), c1 = stroke_col(ca, cm, cb, (x1 - p0.x) / w);
+        if (x1 > xt) {  /* the tail: alpha falls off toward the end */
+            c0.w *= 1.0f - (x - xt) / (p1.x - xt);
+            c1.w *= 1.0f - (x1 - xt) / (p1.x - xt);
+        }
+        const float t = (rnd.next() - 0.5f) * 2.0f * jit, b = (rnd.next() - 0.5f) * 2.0f * jit;
+        dl->AddRectFilledMultiColor(ImVec2(x, p0.y + t), ImVec2(x1 + 0.5f, p1.y + b),
+                                    u32(c0), u32(c1), u32(c1), u32(c0));
+        if (os > 0.0f) {  /* overspray: a mist above and below, fading out */
+            ImVec4 m0 = c0, m1 = c1, z0 = c0, z1 = c1;
+            m0.w *= 0.40f; m1.w *= 0.40f; z0.w = 0.0f; z1.w = 0.0f;
+            dl->AddRectFilledMultiColor(ImVec2(x, p0.y + t - os), ImVec2(x1 + 0.5f, p0.y + t),
+                                        u32(z0), u32(z1), u32(m1), u32(m0));
+            dl->AddRectFilledMultiColor(ImVec2(x, p1.y + b), ImVec2(x1 + 0.5f, p1.y + b + os),
+                                        u32(m0), u32(m1), u32(z1), u32(z0));
+        }
+    }
+}
+
+/* Runs where the paint pooled: n of them off a stroke's bottom edge
+ * y between x0 and x1, each its own length, each ending in a bead.
+ * g grows every run and bead, so the same call with the same seed
+ * draws the ink keyline under the paint (dk_hudkit.c's drip). */
+void spray_drips(ImDrawList *dl, float x0, float x1, float y, ImVec4 ca, const ImVec4 *cm, ImVec4 cb,
+                 unsigned seed, int n, float len0, float len1, float dw, float g = 0.0f)
+{
+    Speckle rnd(seed * 7u + 3u);
+    const float w = x1 - x0;
+    for (int k = 0; k < n; k++) {
+        const float t = (float(k) + 0.25f + 0.5f * rnd.next()) / float(n);
+        const float x = x0 + w * t, len = len0 + (len1 - len0) * rnd.next();
+        const ImU32 c = u32(stroke_col(ca, cm, cb, t));
+        dl->AddRectFilled(ImVec2(x - g, y - 2.0f), ImVec2(x + dw + g, y + len), c, dw * 0.5f + g);
+        dl->AddCircleFilled(ImVec2(x + dw * 0.5f, y + len), dw * 0.9f + g, c, 12);
+    }
+}
+
+/* The focused row's band, sprayed on in the HUD's yellow (yours,
+ * live) with paint run down from it, keylined in ink as every HUD
+ * shape is: the same seed draws the keyline a little larger first,
+ * so the ragged edge and the runs line up. seed (the row index)
+ * shapes the edge, so each row's paint is its own. */
+void spray_band(ImDrawList *dl, ImVec2 p0, ImVec2 p1, int seed, float u)
+{
+    const float k = 1.6f * u, x0 = p0.x + (p1.x - p0.x) * 0.25f;
+    /* Same x run as the paint, so each slice's jitter matches the
+     * paint's slice for slice; the two ends get their keyline as a
+     * cap. */
+    spray_stroke(dl, ImVec2(p0.x, p0.y - k), ImVec2(p1.x, p1.y + k), kHkInk, nullptr, kHkInk,
+                 unsigned(seed), u, 1.4f * u, 0.0f, 0.0f);
+    dl->AddRectFilled(ImVec2(p0.x - k, p0.y - k), ImVec2(p0.x + 0.5f, p1.y + k), u32(kHkInk));
+    dl->AddRectFilled(ImVec2(p1.x - 0.5f, p0.y - k), ImVec2(p1.x + k, p1.y + k), u32(kHkInk));
+    spray_drips(dl, x0, p1.x, p1.y, kHkInk, nullptr, kHkInk, unsigned(seed), 5, 5.0f * u + k, 15.0f * u + k,
+                2.6f * u, k);
+    spray_stroke(dl, p0, p1, kHkYelT, nullptr, kHkYelB, unsigned(seed), u, 1.4f * u, 0.0f, 0.0f);
+    spray_drips(dl, x0, p1.x, p1.y, kHkYelT, nullptr, kHkYelB, unsigned(seed), 5, 5.0f * u, 15.0f * u, 2.6f * u);
+}
+
+/* JUMP strip names: a section's label without its "(RESTART)"-style
+ * note or a leading LIVE, so the strip stays one line. */
+void jump_name(char *out, size_t n, const char *label)
+{
+    if (!strncmp(label, "LIVE ", 5)) label += 5;
+    snprintf(out, n, "%s", label);
+    if (char *p = strstr(out, " (")) *p = '\0';
+}
+
+/* The help chip's test: explicit row metadata only
+ * (DK_ROW_F_NEXTSTART on the row, or on its section), never prose
+ * inference -- RESET ALL SETTINGS mentions next-start settings in
+ * its tip but itself changes live settings at once, so it carries
+ * no flag and gets no chip. */
+bool applies_next_start(const DkRow *rows, int i)
+{
+    if (rows[i].flags & DK_ROW_F_NEXTSTART) return true;
+    for (int j = i; j >= 0; j--)
+        if (rows[j].kind == DK_R_SECTION) return (rows[j].flags & DK_ROW_F_NEXTSTART) != 0;
+    return false;
+}
+
 void build_menu(int fb_w, int fb_h)
 {
     if (g_reopen) {  // the menu was shut and opened again: re-arm the focus restore
@@ -310,9 +692,16 @@ void build_menu(int fb_w, int fb_h)
      * modal is up and no choice list is open to eat the press. */
     int page = dk_menu_page();
     if (dk_menu_modal_action() == DK_ACT_NONE && g_choice_row < 0) {
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1))
+        /* Edge only, no key repeat: IsKeyPressed repeats by default
+         * past KeyRepeatDelay, so a bumper held a few hundred ms
+         * stepped several pages. One press, one page, as ZL/ZR
+         * already step sections. The d-pad has no page path at
+         * all (this is the only set_page caller), so a held or
+         * repeating bumper was the one route to a page changing
+         * under row navigation. */
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false))
             dk_menu_set_page(page - 1);
-        else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1))
+        else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false))
             dk_menu_set_page(page + 1);
         page = dk_menu_page();
     }
@@ -322,27 +711,144 @@ void build_menu(int fb_w, int fb_h)
         g_focus_row = dk_menu_focus_row();
         g_restore_row = g_focus_row;
         g_restore_age = 0;
+        /* Focus alone does not scroll: SetFocusID moves the pad,
+         * not the pane, so a remembered row could sit off-screen
+         * or as a sliver at an edge. The row is scrolled into
+         * full view when it is drawn (note_focus). */
+        g_reveal_row = g_focus_row;
+        g_jump_row = -1;
     }
     const DkPage &pg = pages[page];
     const DkRow *rows = pg.rows;
+    const bool graffiti = dk_menu_look() == 1;  /* MENU LOOK, once a frame */
+
+    /* GRAFFITI's JUMP strip and its ZL/ZR steps work from the page's
+     * sections. Rows ahead of the first SECTION count as one, named
+     * for their first row (the Developer page's STATUS read-out). */
+    int nsec = 0, sec_row[64];
+    char sec_name[64][32];
+    if (graffiti) {
+        for (int i = 0; i < pg.nrows && nsec < 64; i++) {
+            if (rows[i].kind != DK_R_SECTION && i != 0) continue;
+            jump_name(sec_name[nsec], sizeof sec_name[0], rows[i].label);
+            sec_row[nsec++] = i;
+        }
+    }
+    const bool jump_strip = nsec >= 2;
+    auto section_of = [&](int row) {
+        int k = 0;
+        for (int j = 0; j < nsec; j++)
+            if (sec_row[j] <= row) k = j;
+        return k;
+    };
+    /* A row the pad can land on: the same gates the rows loop
+     * applies. GRAFFITI's INFO rows are focusable, so their help
+     * stays reachable; a hidden (disabled) INFO row is not live. */
+    auto row_live = [&](int j) -> bool {
+        const DkRow &r = rows[j];
+        if (r.kind == DK_R_SECTION) return false;
+        const unsigned f = dk_menu_row_flags(&r);
+        if (f & DK_ROW_F_TPGATE) return dk_menu_tp_ready() != 0;
+        if (f & DK_ROW_F_MAP) return dk_menu_map_avail() != 0;
+        return !r.enabled || r.enabled(r.arg) != 0;
+    };
+    /* First live row inside section k alone: an empty section (no
+     * live rows) is skipped by the step, never landed on by
+     * crossing into the section after it. */
+    auto first_live_in = [&](int k) {
+        const int end = k + 1 < nsec ? sec_row[k + 1] : pg.nrows;
+        for (int j = sec_row[k]; j < end; j++)
+            if (row_live(j)) return j;
+        return -1;
+    };
+    /* ZL and ZR step a section back or on. Nothing else in the menu
+     * reads the triggers (xinput_device.c's menu path), so they are
+     * free. ZL from inside a section lands on its first row first,
+     * as a page-up does; a second ZL goes on to the one before. The
+     * focus moves through the same restore the page switch uses. */
+    if (jump_strip && dk_menu_modal_action() == DK_ACT_NONE && g_choice_row < 0) {
+        const int d = ImGui::IsKeyPressed(ImGuiKey_GamepadL2, false) ? -1
+                    : ImGui::IsKeyPressed(ImGuiKey_GamepadR2, false) ? 1 : 0;
+        if (d) {
+            const int cur = g_focus_row >= 0 ? g_focus_row : 0, cs = section_of(cur);
+            const int head = first_live_in(cs);
+            int ts = d > 0 ? cs + 1 : (head >= 0 && head < cur ? cs : cs - 1);
+            int tr = -1;
+            for (; ts >= 0 && ts < nsec; ts += d > 0 ? 1 : -1) {
+                tr = first_live_in(ts);
+                if (tr >= 0) break;
+                if (d < 0 && ts == cs) break;  /* ZL to own head: no skip past */
+            }
+            if (tr >= 0 && ts >= 0 && ts < nsec) {
+                g_restore_row = tr;
+                g_restore_age = 0;
+                g_jump_row = sec_row[ts];
+            }
+        }
+    }
 
     const float pw = fb_w * 0.86f, ph = fb_h * 0.86f;
     ImGui::SetNextWindowPos(ImVec2((fb_w - pw) * 0.5f, (fb_h - ph) * 0.5f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Always);
-    if (!ImGui::Begin("##jsrf_menu", nullptr,
+    /* GRAFFITI v4: ImGui's own field (the skin's teal, rounded) is
+     * switched off and the window is drawn as one HUD plate below. */
+    if (graffiti) {
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+    }
+    const bool shown = ImGui::Begin("##jsrf_menu", nullptr,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (graffiti) ImGui::PopStyleColor(2);
+    if (!shown) {
         ImGui::End();
         return;
     }
     ImGui::PushFont(nullptr, 17.0f * u);
     wdl = ImGui::GetWindowDrawList();
+    if (graffiti) {
+        /* The frame: the HUD's tile cut (top right and bottom left)
+         * at the window's scale, keylined in ink with its drop
+         * shadow, and the strip's three white bar marks along the
+         * top edge, short of the cut (the badge holds the left
+         * corner). Upright: a lean this wide would push the
+         * panes off their columns. Drawn first, so every row and
+         * pane sits on it. */
+        const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+        ImVec2 fr[6];
+        const int n = hk_cut(fr, wp.x, wp.y, ws.x, ws.y, 0.0f, 22.0f * u);
+        wdl->PushClipRectFullScreen();
+        hk_shape(wdl, fr, n, 2.5f * u, kHkFrameT, kHkFrameB);
+        for (int i = 0; i < 3; i++) {
+            ImVec2 q[4];
+            hk_para(q, wp.x + ws.x - (64.0f - i * 7.0f) * u, wp.y + 8.0f * u, 3.4f * u, 12.0f * u, 3.6f * u);
+            wdl->AddConvexPolyFilled(q, 4, u32(kHkWhite));
+        }
+        wdl->PopClipRect();
+    }
 
     /* ── Header: the title and SETTINGS ── */
+    float title_x = ImGui::GetCursorScreenPos().x;  /* where GRAFFITI's stripe starts */
     {
         float y0 = ImGui::GetCursorPosY();
-        if (dk_menu_skin_ok()) {
+        if (graffiti) {
+            /* Lettered, not typeset: the title bold and leaning, a
+             * size up, starting right of the badge where the skin
+             * puts one, with the HUD score's finish (keyline and
+             * shadow). JSRF in the HUD's white, the rest in its
+             * yellow. */
+            ImVec2 hp = ImGui::GetCursorScreenPos();
+            const float ts = 40.0f * u;
+            title_x = hp.x + (dk_menu_skin_ok() ? 104.0f * u : 0.0f);
+            float w1 = hk_letter(wdl, ImVec2(title_x, hp.y), "JSRF ", ts, u32(kHkWhite), u);
+            hk_letter(wdl, ImVec2(title_x + w1 + 4.0f * u, hp.y), "ENCORE", ts, u32(kHkYelT), u);
+            const float sw = letter_w("SETTINGS", 15.0f * u, u);
+            hk_letter(wdl, ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
+                                      - sw - 6.0f * u, hp.y + 12.0f * u),
+                      "SETTINGS", 15.0f * u, u32(kHkWhite), u);
+            ImGui::SetCursorPosY(y0 + ts + 2.0f * u);
+        } else if (dk_menu_skin_ok()) {
             /* The title in the game's own font, with room at the
              * left for the badge sticker (drawn over the corner
              * once the tabs are in, below). SETTINGS is right-
@@ -379,7 +885,34 @@ void build_menu(int fb_w, int fb_h)
         }
     }
     /* ── The spray stripe: three bands, stepped ends ── */
-    {
+    if (graffiti) {
+        /* One stroke, sprayed, under the title only, with paint run
+         * down off it: the HUD's cyan, deep at the left and lit at
+         * the right, keylined in ink as the HUD's tag drip is (the
+         * same seed draws the keyline first, so the edges match).
+         * With the skin live the game's TV-static patch is laid over
+         * it faintly, so the paint has the same grain as CLASSIC's
+         * bands. */
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        const float x1 = p.x + ImGui::GetContentRegionAvail().x, h = 7.0f * u, y = p.y + 3.0f * u;
+        const float k = 1.5f * u;
+        spray_stroke(wdl, ImVec2(title_x, y - k), ImVec2(x1, y + h + k), kHkInk, nullptr, kHkInk, 7u, u,
+                     1.6f * u, 0.0f, 0.0f);
+        wdl->AddRectFilled(ImVec2(title_x - k, y - k), ImVec2(title_x + 0.5f, y + h + k), u32(kHkInk));
+        wdl->AddRectFilled(ImVec2(x1 - 0.5f, y - k), ImVec2(x1 + k, y + h + k), u32(kHkInk));
+        spray_drips(wdl, title_x, x1, y + h, kHkInk, nullptr, kHkInk, 7u, 5, 6.0f * u + k, 16.0f * u + k,
+                    2.4f * u, k);
+        spray_stroke(wdl, ImVec2(title_x, y), ImVec2(x1, y + h), kHkCyanB, nullptr, kHkCyanT, 7u, u,
+                     1.6f * u, 0.0f, 0.0f);
+        if (dk_menu_skin_ok()) {
+            ImVec2 uv0, uv1;
+            dk_menu_skin_sprite_uv(DK_SPR_STATIC, uv0, uv1);
+            wdl->AddImage(dk_menu_skin_atlas_ref(), ImVec2(title_x, y), ImVec2(x1, y + h), uv0, uv1,
+                          u32(ImVec4(1.0f, 1.0f, 1.0f, 0.22f)));
+        }
+        spray_drips(wdl, title_x, x1, y + h, kHkCyanB, nullptr, kHkCyanT, 7u, 5, 6.0f * u, 16.0f * u, 2.4f * u);
+        ImGui::Dummy(ImVec2(x1 - p.x, h + 14.0f * u));
+    } else {
         ImVec2 p = ImGui::GetCursorScreenPos();
         /* Skin bands run a unit taller (build H): the mock's
          * stripe is chunkier than the shipped 3u bands, which read
@@ -454,6 +987,9 @@ void build_menu(int fb_w, int fb_h)
             widths[i] = (gtext[i] ? dk_menu_game_text_width(pages[i].name, 14.0f * u)
                                   : ImGui::CalcTextSize(pages[i].name).x)
                       + 2.0f * pad + (i == page ? 14.0f * u : 0.0f);
+            if (graffiti)  /* lettered at the sticker's size, room for the lifted corner */
+                widths[i] = letter_w(pages[i].name, (i == page ? 18.0f : 14.0f) * u, u)
+                          + 2.0f * pad + (i == page ? 14.0f : 6.0f) * u;
         }
         const float gap = 10.0f * u;
         for (int i = 0; i < npages && i < 16; i++) {
@@ -464,6 +1000,34 @@ void build_menu(int fb_w, int fb_h)
              * plates never share one widget ID. */
             char tab_id[64];
             snprintf(tab_id, sizeof tab_id, "##%s", pages[i].name);
+            if (graffiti) {
+                /* The tab as a HUD plate: the plate keeps its place
+                 * in the layout but draws nothing; the HUD's slanted
+                 * shape with its corners cut goes over its rect,
+                 * keylined, with a shadow. Closed pages are black,
+                 * lettered white; the open page is the big yellow
+                 * one, lettered in ink a size up, standing taller
+                 * and with a deeper cut, the HUD's BOOST READY
+                 * plate. */
+                const ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+                plate(tab_id, ImVec2(widths[i], tab_h), none, none);
+                ImGui::PopStyleVar();
+                ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                if (on) { a.y -= 3.0f * u; b.y += 3.0f * u; }
+                else    { a.y += 4.0f * u; b.y -= 4.0f * u; }
+                const float th = b.y - a.y, lean = th * 0.30f, ts = (on ? 18.0f : 14.0f) * u;
+                ImVec2 sp[6];
+                const int n = hk_cut(sp, a.x, a.y, b.x - a.x - lean, th, lean, (on ? 8.0f : 5.0f) * u);
+                hk_shape(wdl, sp, n, (on ? 2.0f : 1.5f) * u, on ? kHkYelT : kHkStrip, on ? kHkYelB : kHkStrip);
+                const float tw = letter_w(pages[i].name, ts, u);
+                letter(wdl, ImVec2((a.x + b.x) * 0.5f - tw * 0.5f, (a.y + b.y) * 0.5f - ts * 0.5f), pages[i].name,
+                       ts, u32(on ? kHkInk : kHkWhite), u);
+                /* No can here: the big yellow plate already marks
+                 * the open page, and the proposal keeps the can for
+                 * the selected row alone. */
+                continue;
+            }
             plate(gtext[i] ? tab_id : pages[i].name, ImVec2(widths[i], tab_h),
                   on ? kOrange : kTabFace, on ? kInk : kTabText);
             ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
@@ -484,7 +1048,7 @@ void build_menu(int fb_w, int fb_h)
                 if (!skin) {
                     /* The shipped active-tab accents: the cyan top
                      * strip and the triangle. With the skin live
-                     * both are gone (Brandon, Nov 5): the spray can
+                     * both are gone: the spray can
                      * below is the sole selection indicator, with
                      * no accent line beside it. */
                     wdl->AddRectFilled(rmin, ImVec2(rmax.x, rmin.y + 2.0f * u), u32(kCyan));
@@ -527,6 +1091,42 @@ void build_menu(int fb_w, int fb_h)
                       ImVec2(wp.x + 6.0f * u, wp.y + 3.0f * u),
                       ImVec2(wp.x + 102.0f * u, wp.y + 81.0f * u), uv0, uv1);
     }
+    /* ── GRAFFITI: the JUMP strip, display only (ZL/ZR do the
+     * stepping, above). A small HUD plate per section, black, the
+     * one holding the focus in the HUD's cyan (where you are, as the
+     * HUD's lap pips). A page whose plates would not fit on one line
+     * shows the run around the focus. ── */
+    if (jump_strip) {
+        ImGui::Dummy(ImVec2(0.0f, 2.0f * u));
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        const float h = 20.0f * u, fs = 12.0f * u, gap = 6.0f * u, cy = p.y + h * 0.5f;
+        const float avail = ImGui::GetContentRegionAvail().x;
+        ImFont *f = ImGui::GetFont();
+        float pw[32], x = p.x + 4.0f * u;
+        x += letter(wdl, ImVec2(x, cy - 5.5f * u), "JUMP", 11.0f * u, u32(kMutedBright), u) + 12.0f * u;
+        const float keys_w = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, "ZL  ZR").x + 12.0f * u;
+        for (int k = 0; k < nsec; k++) pw[k] = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, sec_name[k]).x + 18.0f * u;
+        const int cs = section_of(g_focus_row >= 0 ? g_focus_row : 0);
+        int k0 = cs, k1 = cs + 1;
+        float run = pw[cs];
+        for (bool grew = true; grew;) {
+            grew = false;
+            if (k1 < nsec && run + gap + pw[k1] <= p.x + avail - keys_w - x) { run += gap + pw[k1++]; grew = true; }
+            if (k0 > 0 && run + gap + pw[k0 - 1] <= p.x + avail - keys_w - x) { run += gap + pw[--k0]; grew = true; }
+        }
+        for (int k = k0; k < k1; k++) {
+            const ImVec2 a(x, cy - h * 0.5f + 1.0f * u), b(x + pw[k], cy + h * 0.5f - 1.0f * u);
+            const float jh = b.y - a.y, lean = jh * 0.30f;
+            ImVec2 jp[4];
+            hk_para(jp, a.x, a.y, b.x - a.x - lean, jh, lean);
+            hk_shape(wdl, jp, 4, 1.2f * u, k == cs ? kHkCyanT : kHkStrip, k == cs ? kHkCyanB : kHkStrip);
+            letter(wdl, ImVec2(a.x + 9.0f * u, cy - fs * 0.5f), sec_name[k], fs,
+                   u32(k == cs ? kHkInk : kHkWhite), u);
+            x += pw[k] + gap;
+        }
+        hk_letter(wdl, ImVec2(x + 6.0f * u, cy - fs * 0.5f), "ZL  ZR", fs, u32(kHkWhite), u);
+        ImGui::Dummy(ImVec2(avail, h + 4.0f * u));
+    }
 
     /* ── The body: rows and help on their own sub-panels ── */
     const float footer_h = 38.0f * u;
@@ -545,10 +1145,33 @@ void build_menu(int fb_w, int fb_h)
      * ready query), never once per row. */
     int snap_map_avail = -1, snap_tp_ready = -1;
     int focused_now = -1;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, kRowsFace);
-    ImGui::PushStyleColor(ImGuiCol_Border, kRowsEdge);
+    /* GRAFFITI's panes are the HUD's black, edged in its ink. */
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, graffiti ? kHkStrip : kRowsFace);
+    ImGui::PushStyleColor(ImGuiCol_Border, graffiti ? kHkInk : kRowsEdge);
+    /* v4: the rows pane's scrollbar as a HUD gauge (the empty grey
+     * track, a cyan grab while it moves) and square frames, so the
+     * checkboxes and the scrollbar stop being the menu's last rounded
+     * shapes. Popped with the pane. */
+    if (graffiti) {
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, kHkEmpty);
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, kHkCyanB);
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, kHkCyanT);
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
+    }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * u, 12.0f * u));
-    ImGui::BeginChild("##rows", ImVec2(rows_w, body_h), ImGuiChildFlags_Borders);
+    g_body_y0 = ImGui::GetCursorScreenPos().y;
+    g_body_y1 = g_body_y0 + body_h;
+    /* One child per page: a single shared "##rows" carried the
+     * previous page's scroll onto the next, so a page could open
+     * mid-list with its focused row nowhere on screen. Each page
+     * now keeps its own scroll, and g_reveal_row still corrects
+     * a remembered row left at an edge or moved by a look switch. */
+    char rows_id[32];
+    snprintf(rows_id, sizeof rows_id, "##rows%d", page);
+    ImGui::BeginChild(rows_id, ImVec2(rows_w, body_h), ImGuiChildFlags_Borders);
     ImGui::PushFont(nullptr, 17.0f * u);
     {
         ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -563,22 +1186,41 @@ void build_menu(int fb_w, int fb_h)
          * with a letter's worth of air -- at the old 8u the marker
          * struck through the first glyph of focused labels. */
         const float focus_dx = 16.0f * u;
-        auto draw_band = [&](int i, float h) {
+        auto draw_band = [&](int i, float h, float w_override = 0.0f) {
             if (i != g_focus_row) return;
             ImVec2 p = ImGui::GetCursorScreenPos();
-            float w = ImGui::GetContentRegionAvail().x;
-            dl->AddRectFilled(ImVec2(p.x + 2.0f * u, p.y + 2.0f * u),
-                              ImVec2(p.x + w + 2.0f * u, p.y + h + 2.0f * u), u32(kSelShadow));
-            dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(kSelBand));
-            dl->AddRectFilled(p, ImVec2(p.x + 3.0f * u, p.y + h), u32(kOrange));
+            float w = w_override > 0.0f ? w_override : ImGui::GetContentRegionAvail().x;
+            if (graffiti) {
+                /* Sprayed on, not boxed: paint casts no shadow, and
+                 * the orange head chunk would vanish into it. */
+                spray_band(dl, p, ImVec2(p.x + w, p.y + h), i, u);
+            } else {
+                dl->AddRectFilled(ImVec2(p.x + 2.0f * u, p.y + 2.0f * u),
+                                  ImVec2(p.x + w + 2.0f * u, p.y + h + 2.0f * u), u32(kSelShadow));
+                dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(kSelBand));
+                dl->AddRectFilled(p, ImVec2(p.x + 3.0f * u, p.y + h), u32(kOrange));
+            }
             /* Marker inset inside the band: starts 7u in (clear of
              * the 3u chunk and off the pane edge), tip at 13u --
              * inside focus_dx, so text never meets it. */
             float cy = p.y + h * 0.5f, tx = p.x + 7.0f * u;
-            if (!dk_menu_skin_ok())
+            if (graffiti) {
+                /* The Remade HUD's can, not the game's: drawn from
+                 * shapes, so it shows with the skin on or off. Sized
+                 * near the game can it replaces (44u tall with its
+                 * keyline, 28 HUD units), centred the same 6u left of
+                 * the band and straddling the pane's edge, with the
+                 * clip pushed out to cover the overhang. */
+                const float s = 1.55f * u, cw = 14.0f * s, ch = 24.0f * s;
+                const float cx = p.x - 6.0f * u - cw * 0.5f, cy0 = cy - ch * 0.5f;
+                dl->PushClipRect(ImVec2(cx - 4.0f * s, cy0 - 4.0f * s),
+                                 ImVec2(cx + cw + 4.0f * s, cy0 + ch + 4.0f * s), false);
+                hk_can(dl, cx, cy0, s);
+                dl->PopClipRect();
+            } else if (!dk_menu_skin_ok())
                 dl->AddTriangleFilled(ImVec2(tx, cy - 5.0f * u), ImVec2(tx, cy + 5.0f * u),
                                       ImVec2(tx + 6.0f * u, cy), u32(kWhite));
-            if (dk_menu_skin_ok()) {
+            else {
                 /* The game's spray can rides the band's left edge
                  * as the cursor, straddling the pane's border --
                  * the clip is pushed out to the can's own rect so
@@ -630,6 +1272,21 @@ void build_menu(int fb_w, int fb_h)
                 ImGuiID id = ImGui::GetItemID();
                 if (id != 0) ImGui::SetFocusID(id, ImGui::GetCurrentWindow());
             }
+            if (i == g_reveal_row && en && !modal_up) {
+                /* The page-entry scroll g_reveal_row owes: as little
+                 * as possible, but the whole row, never a sliver
+                 * (KeepVisibleEdgeY scrolls a part-visible row
+                 * fully in and leaves a visible one alone). The
+                 * item rect's y is the row's in every kind (a
+                 * check row's box is frame height, the rest are
+                 * full-row buttons). No parent scroll: the pane
+                 * is the only thing that moves. */
+                ImGui::ScrollToRect(ImGui::GetCurrentWindow(),
+                                    ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()),
+                                    ImGuiScrollFlags_KeepVisibleEdgeY |
+                                    ImGuiScrollFlags_NoScrollParent);
+                g_reveal_row = -1;
+            }
         };
         g_first_enabled = -1;
         /* Row IDs carry the page: without this, the same row index
@@ -641,6 +1298,26 @@ void build_menu(int fb_w, int fb_h)
         for (int i = 0; i < pg.nrows; i++) {
             const DkRow *r = &rows[i];
             ImGui::PushID(i);
+            if (i == g_jump_row) {
+                /* A ZL/ZR step lands the section's head at the top. */
+                ImGui::SetScrollHereY(0.0f);
+                g_jump_row = -1;
+            }
+            if (r->kind == DK_R_SECTION && graffiti) {
+                /* The head on the HUD's black label strip, three
+                 * bar marks at its head and the name lettered white,
+                 * as the HUD frames the area's name. */
+                ImGui::Dummy(ImVec2(0.0f, 8.0f * u));
+                const float hs = 15.0f * u, sh = 22.0f * u;
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                const float lw = letter_w(r->label, hs, u);
+                const float tx = hk_strip(dl, p.x, p.y, (5.0f + 3 * 3.6f + 3.0f) * (sh / u / 18.0f) * u + lw + 12.0f * u,
+                                          sh, u);
+                letter(dl, ImVec2(tx, p.y + (sh - hs) * 0.5f), r->label, hs, u32(kHkWhite), u);
+                ImGui::Dummy(ImVec2(0.0f, sh + 9.0f * u));
+                ImGui::PopID();
+                continue;
+            }
             if (r->kind == DK_R_SECTION) {
                 ImGui::Dummy(ImVec2(0.0f, 8.0f * u));
                 char head[160];
@@ -699,11 +1376,18 @@ void build_menu(int fb_w, int fb_h)
             }
             if (!en) ImGui::BeginDisabled();
             const float fh = ImGui::GetFrameHeight();
+            /* On GRAFFITI's yellow band the row speaks in ink, as the
+             * HUD letters its yellow plates; values take the HUD's
+             * yellow off the band. */
+            const bool on_band = graffiti && i == g_focus_row;
+            const ImVec4 row_text = on_band ? kHkInk : kText;
+            const ImVec4 row_value = graffiti ? kHkYelT : kAmber;
             switch (r->kind) {
             case DK_R_CHECK: {
                 draw_band(i, fh);
                 if (i == g_focus_row) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + focus_dx);
-                ImGui::TextUnformatted(r->label);
+                if (on_band) ImGui::TextColored(kHkInk, "%s", r->label);
+                else ImGui::TextUnformatted(r->label);
                 bool v = r->get(r->arg) != 0;
                 const char *word = v ? "ON" : "OFF";
                 float word_w = ImGui::CalcTextSize(word).x;
@@ -715,9 +1399,28 @@ void build_menu(int fb_w, int fb_h)
                 if (dk_menu_skin_ok()) right -= 4.0f * u;
                 ImGui::SameLine(0.0f, 0.0f);
                 ImGui::SetCursorPosX(right - word_w - fh - 8.0f * u);
-                ImGui::TextColored(v ? kCyan : kOffWord, "%s", word);
-                ImGui::SameLine(0.0f, 6.0f * u);
-                if (ImGui::Checkbox("##box", &v)) r->set(r->arg, v ? 1 : 0);
+                if (graffiti) {
+                    /* OFF in the HUD's white and ON in its cyan, both
+                     * in bold (a second pass), ink on the band: OFF
+                     * was the hardest thing on the page to see. The
+                     * box is the HUD's empty segment, keylined in ink,
+                     * with a cyan tick. */
+                    const ImVec4 wc = on_band ? kHkInk : v ? kHkCyanT : kHkWhite;
+                    ImGui::TextColored(wc, "%s", word);
+                    dl->AddText(ImVec2(ImGui::GetItemRectMin().x + 0.7f * u, ImGui::GetItemRectMin().y), u32(wc), word);
+                    ImGui::SameLine(0.0f, 6.0f * u);
+                    ImGui::PushStyleColor(ImGuiCol_Border, kHkInk);
+                    ImGui::PushStyleColor(ImGuiCol_FrameBg, kHkEmpty);
+                    ImGui::PushStyleColor(ImGuiCol_CheckMark, kHkCyanT);
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 2.0f * u);
+                    if (ImGui::Checkbox("##box", &v)) r->set(r->arg, v ? 1 : 0);
+                    ImGui::PopStyleVar();
+                    ImGui::PopStyleColor(3);
+                } else {
+                    ImGui::TextColored(v ? kCyan : kOffWord, "%s", word);
+                    ImGui::SameLine(0.0f, 6.0f * u);
+                    if (ImGui::Checkbox("##box", &v)) r->set(r->arg, v ? 1 : 0);
+                }
                 note_focus(i, en);
                 if (ImGui::IsItemFocused()) {
                     /* Directed set, guarded as the old input had it:
@@ -758,13 +1461,23 @@ void build_menu(int fb_w, int fb_h)
                 if (dk_menu_skin_ok())
                     dl->PushClipRect(ImVec2(rp.x, rp.y), ImVec2(c0.x - 8.0f * u, rp.y + fh), true);
                 dl->AddText(ImVec2(tx, rp.y + (fh - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kText : kDisabled), r->label);
+                            u32(en ? row_text : kDisabled), r->label);
                 if (dk_menu_skin_ok())
                     dl->PopClipRect();
-                dl->AddRectFilled(c0, c1, u32(kChipFace), 3.0f * u);
-                dl->AddRect(c0, c1, u32(en ? kChipEdge : kDisEdge), 3.0f * u, 1.0f, 0);
+                if (graffiti) {
+                    /* v4: the value on a HUD tile, ink faced, edged in
+                     * the HUD's empty-gauge grey so it reads on the
+                     * black pane and on the yellow band alike. */
+                    ImVec2 t[6];
+                    const int n = hk_cut(t, c0.x, c0.y, c1.x - c0.x - 3.0f * u, c1.y - c0.y, 3.0f * u, 4.0f * u);
+                    dl->AddConvexPolyFilled(t, n, u32(kHkInk));
+                    dl->AddPolyline(t, n, u32(en ? kHkEmpty : kDisEdge), 1.4f * u, ImDrawFlags_Closed);
+                } else {
+                    dl->AddRectFilled(c0, c1, u32(kChipFace), 3.0f * u);
+                    dl->AddRect(c0, c1, u32(en ? kChipEdge : kDisEdge), 3.0f * u, 1.0f, 0);
+                }
                 dl->AddText(ImVec2(c0.x + 8.0f * u, c0.y + (chh - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kAmber : kDisabled), val);
+                            u32(en ? row_value : kDisabled), val);
                 float tri_x = c0.x + 11.0f * u + vw, tri_cy = (c0.y + c1.y) * 0.5f;
                 if (!dk_menu_skin_ok())
                     dl->AddTriangleFilled(ImVec2(tri_x, tri_cy - 4.0f * u), ImVec2(tri_x, tri_cy + 4.0f * u),
@@ -773,6 +1486,7 @@ void build_menu(int fb_w, int fb_h)
                     g_choice_row = i;
                     g_choice_fresh = true;
                     g_choice_anchor = ImVec2(rp.x + rw, rp.y + fh);
+                    g_choice_row_y0 = rp.y;
                     g_choice_w = 0.0f;
                     for (int j = 0; j < nc; j++) {
                         float cw2 = ImGui::CalcTextSize(r->choices[j]).x;
@@ -833,7 +1547,7 @@ void build_menu(int fb_w, int fb_h)
                 if (dk_menu_skin_ok())
                     dl->PushClipRect(ImVec2(rp.x, rp.y), ImVec2(c0.x - 8.0f * u, rp.y + fh), true);
                 dl->AddText(ImVec2(tx, rp.y + (fh - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kText : kDisabled), r->label);
+                            u32(en ? row_text : kDisabled), r->label);
                 if (dk_menu_skin_ok())
                     dl->PopClipRect();
                 dl->AddRectFilled(c0, c1, u32(en ? kActFace : kActDis), 3.0f * u);
@@ -847,7 +1561,7 @@ void build_menu(int fb_w, int fb_h)
                     ? c0.x + ((c1.x - c0.x) - ImGui::CalcTextSize("RUN").x) * 0.5f
                     : c0.x + 13.0f * u;
                 dl->AddText(ImVec2(run_tx, c0.y + ((c1.y - c0.y) - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kAmber : kDisabled), "RUN");
+                            u32(en ? row_value : kDisabled), "RUN");
                 if (activated && en && r->run) r->run(r->arg);
                 break;
             }
@@ -869,9 +1583,60 @@ void build_menu(int fb_w, int fb_h)
                  * height IS the item's height by construction, the
                  * button paints nothing, and label + value read as
                  * one row of the grid. */
-                char buf[512];
+                char buf[1024];  /* long ABOUT values pass 512 */
                 const char *v = r->value ? r->value(r->arg, buf, sizeof buf) : "";
                 float rw = ImGui::GetContentRegionAvail().x;
+                if (graffiti) {
+                    /* A read-out on a small LCD, focusable so the
+                     * row's help stays reachable. Deliberate split:
+                     * a short read-out (at most 150 chars, at most
+                     * 3 newlines -- STATUS, BUILD, the music
+                     * statuses) keeps the big cyan figures; a long
+                     * one (the ABOUT blocks, the legacy warning)
+                     * sets at the rows' own size, full pane width,
+                     * so it wraps and fits instead of swelling.
+                     * Either way the core's text is drawn exactly:
+                     * newlines and blank lines preserved, nothing
+                     * flattened or demoted to a caption. The label
+                     * sits small under it, as designed. */
+                    ImFont *f = ImGui::GetFont();
+                    const float padx = 12.0f * u, pady = 7.0f * u, cap = 11.0f * u;
+                    int nl = 0;
+                    for (const char *t = v; *t; t++) if (*t == '\n') nl++;
+                    const bool shorty = strlen(v) <= 150 && nl <= 3;
+                    const float big = ImGui::GetFontSize() * (shorty ? 1.2f : 1.0f);
+                    const float wrap_w = rw - 2.0f * padx - 10.0f * u;
+                    const ImVec2 hs = f->CalcTextSizeA(big, FLT_MAX, wrap_w, v);
+                    const float lw = f->CalcTextSizeA(cap, FLT_MAX, 0.0f, r->label).x;
+                    float bw = shorty ? (hs.x > lw ? hs.x : lw) + 2.0f * padx + 2.0f * u : rw;
+                    if (bw > rw) bw = rw;
+                    const float bh = pady + hs.y + 3.0f * u + cap + pady * 0.6f;
+                    const float k = 1.6f * u, lean = 6.0f * u;
+                    const float total = bh + 2.0f * k + 2.0f * u;
+                    if (bw + lean + 2.0f * k > rw) bw = rw - lean - 2.0f * k;
+                    /* The band hugs the read-out: full pane width
+                     * left a large yellow block standing empty to
+                     * the right of a short LCD. Same paint, same
+                     * can, only the run ends at the strip's own
+                     * keyline (a long read-out still spans the
+                     * pane, by the clamp above). */
+                    draw_band(i, total, bw + lean + 2.0f * k);
+                    ImVec2 rp = ImGui::GetCursorScreenPos();
+                    ImGui::InvisibleButton("##row", ImVec2(rw, total),
+                                           ImGuiButtonFlags_EnableNav);
+                    note_focus(i, en);
+                    rp.x += k;  /* the keyline stays inside the pane */
+                    ImVec2 lp[4];
+                    hk_para(lp, rp.x, rp.y + k, bw, bh, lean);
+                    hk_shape(dl, lp, 4, k, kHkStrip, kHkStrip);
+                    const ImVec2 vp(rp.x + padx + lean * 0.6f, rp.y + k + pady);
+                    dl->AddText(f, big, vp, u32(kHkCyanT), v, nullptr, wrap_w);
+                    if (shorty)
+                        dl->AddText(f, big, ImVec2(vp.x + 0.7f * u, vp.y), u32(kHkCyanT), v, nullptr, wrap_w);
+                    dl->AddText(f, cap, ImVec2(rp.x + padx + lean * 0.2f, vp.y + hs.y + 3.0f * u),
+                                u32(kHkCyanB), r->label);
+                    break;
+                }
                 if (dk_menu_skin_ok()) {
                     /* Build I: in skin mode an INFO block is a
                      * read-out, not a row. It carries no nav item
@@ -929,7 +1694,7 @@ void build_menu(int fb_w, int fb_h)
                     dk_menu_draw_panel_wash(dl, rp, ImVec2(rp.x + rw, rp.y + total_h), 0.30f, 10.0f * u);
                 float tx = rp.x + (i == g_focus_row ? focus_dx : 0.0f);
                 dl->AddText(ImVec2(tx, rp.y + (fh - ImGui::GetTextLineHeight()) * 0.5f),
-                            u32(en ? kText : kDisabled), r->label);
+                            u32(en ? row_text : kDisabled), r->label);
                 dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
                             ImVec2(tx, rp.y + fh + gap_y),
                             u32(en ? kHelpBody : kDisabled), v, nullptr, wrap_w);
@@ -955,10 +1720,10 @@ void build_menu(int fb_w, int fb_h)
                 char vbuf[32];
                 snprintf(vbuf, sizeof vbuf, "%.0f", double(v));
                 float tx = rp.x + (i == g_focus_row ? focus_dx : 0.0f);
-                dl->AddText(ImVec2(tx, rp.y + 2.0f * u), u32(en ? kText : kDisabled), r->label);
+                dl->AddText(ImVec2(tx, rp.y + 2.0f * u), u32(en ? row_text : kDisabled), r->label);
                 float vw = ImGui::CalcTextSize(vbuf).x;
                 dl->AddText(ImVec2(rp.x + rw - vw, rp.y + 2.0f * u),
-                            u32(en ? (fine ? kCyan : kAmber) : kDisabled), vbuf);
+                            u32(en ? (fine ? kCyan : on_band ? kHkInk : row_value) : kDisabled), vbuf);
                 float reserve = ImGui::CalcTextSize("-10000").x + 10.0f * u;
                 float tx1 = rp.x + rw - reserve;
                 float ty = rp.y + fh + 6.0f * u;
@@ -968,7 +1733,7 @@ void build_menu(int fb_w, int fb_h)
                 dl->AddRectFilled(ImVec2(rp.x, ty), ImVec2(tx1, ty + 3.0f * u), u32(kTxtShadow));
                 if (frac > 0.0f)
                     dl->AddRectFilled(ImVec2(rp.x, ty), ImVec2(rp.x + (tx1 - rp.x) * frac, ty + 3.0f * u),
-                                      u32(kOrange));
+                                      u32(graffiti ? kHkCyanB : kOrange));
                 float kx = rp.x + (tx1 - rp.x) * frac;
                 dl->AddRectFilled(ImVec2(kx - 2.0f * u, ty - 1.0f * u), ImVec2(kx + 2.0f * u, ty + 4.0f * u),
                                   u32(kSelShadow));
@@ -1008,11 +1773,16 @@ void build_menu(int fb_w, int fb_h)
              * pending restore to the first row mid-dialog. */
             g_restore_row = g_first_enabled;
             g_restore_age = 0;
+            if (g_reveal_row >= 0) g_reveal_row = g_first_enabled;
         }
     }
     ImGui::PopFont();
     ImGui::EndChild();
     ImGui::PopStyleVar();
+    if (graffiti) {
+        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor(4);
+    }
     ImGui::PopStyleColor(2);
     if (focused_now >= 0) {
         g_focus_row = focused_now;
@@ -1020,15 +1790,32 @@ void build_menu(int fb_w, int fb_h)
     }
     /* ── The help pane: the focused row's own words ── */
     ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, kHelpFace);
-    ImGui::PushStyleColor(ImGuiCol_Border, kRowsEdge);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, graffiti ? kHkStrip : kHelpFace);
+    ImGui::PushStyleColor(ImGuiCol_Border, graffiti ? kHkInk : kRowsEdge);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * u, 12.0f * u));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, graffiti ? 0.0f : ImGui::GetStyle().ChildRounding);
     ImGui::BeginChild("##help", ImVec2(0.0f, body_h), ImGuiChildFlags_Borders);
     ImGui::PushFont(nullptr, 15.0f * u);  // the pane speaks a step quieter than the rows
     {
         int hi = focused_now >= 0 ? focused_now : g_focus_row;
         const DkRow *hr = hi >= 0 && hi < pg.nrows ? &rows[hi] : nullptr;
-        if (dk_menu_skin_ok()) {
+        if (graffiti) {
+            /* HELP as a small HUD plate in cyan, corners cut, keylined,
+             * lettered in ink. */
+            const float ts = 13.0f * u, tw = letter_w("HELP", ts, u);
+            const ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+            plate("##HELP", ImVec2(tw + 24.0f * u, 24.0f * u), none, none);
+            ImGui::PopStyleVar();
+            ImDrawList *hdl = ImGui::GetWindowDrawList();
+            const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+            const float hh = b.y - a.y, lean = hh * 0.30f;
+            ImVec2 hp[6];
+            const int n = hk_cut(hp, a.x + 2.0f * u, a.y, b.x - a.x - lean - 4.0f * u, hh, lean, 5.0f * u);
+            hk_shape(hdl, hp, n, 1.5f * u, kHkCyanT, kHkCyanB);
+            letter(hdl, ImVec2(c.x - tw * 0.5f, c.y - ts * 0.5f), "HELP", ts, u32(kHkInk), u);
+        } else if (dk_menu_skin_ok()) {
             plate("##HELP", ImVec2(dk_menu_game_text_width("HELP", 11.0f * u) + 16.0f * u, 26.0f * u), kCyan, kInk);
             ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
             float tw = dk_menu_game_text_width("HELP", 11.0f * u);
@@ -1042,7 +1829,37 @@ void build_menu(int fb_w, int fb_h)
         if (hr) {
             ImGui::Dummy(ImVec2(0.0f, 4.0f * u));
             ImGui::PushTextWrapPos(0.0f);
-            if (dk_menu_skin_ok() && dk_menu_game_text_covered(hr->label)) {
+            if (graffiti) {
+                /* The row's name lettered in the HUD's yellow, keylined;
+                 * under it, when the
+                 * row's help says it waits for the next start (or its
+                 * section is a RESTART one), a chip that says so, so
+                 * nobody reads a whole paragraph to find out. */
+                ImDrawList *hdl = ImGui::GetWindowDrawList();
+                const float ns = 18.0f * u;
+                const float avail = ImGui::GetContentRegionAvail().x;
+                float nsz = ns;
+                if (letter_w(hr->label, nsz, u) > avail) nsz *= avail / letter_w(hr->label, nsz, u);
+                hk_letter(hdl, ImGui::GetCursorScreenPos(), hr->label, nsz, u32(kHkYelT), u);
+                ImGui::Dummy(ImVec2(0.0f, ns + 2.0f * u));
+                if (applies_next_start(rows, hi)) {
+                    ImFont *f = ImGui::GetFont();
+                    const float cs = 11.0f * u;
+                    const char *chip_txt = "APPLIES NEXT START";
+                    const float cw = f->CalcTextSizeA(cs, FLT_MAX, 0.0f, chip_txt).x + 22.0f * u, ch = 19.0f * u;
+                    ImGui::Dummy(ImVec2(0.0f, 2.0f * u));
+                    const ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + cw, a.y + ch);
+                    /* The HUD's BOOST READY plate: yellow, keylined,
+                     * lettered in ink. */
+                    ImVec2 cp[4];
+                    hk_para(cp, a.x + 1.5f * u, a.y, cw - ch * 0.30f, ch, ch * 0.30f);
+                    hk_shape(hdl, cp, 4, 1.4f * u, kHkYelT, kHkYelB);
+                    const ImVec2 tp(a.x + 11.0f * u, a.y + (ch - cs) * 0.5f);
+                    hdl->AddText(f, cs, tp, u32(kHkInk), chip_txt);
+                    hdl->AddText(f, cs, ImVec2(tp.x + 0.6f * u, tp.y), u32(kHkInk), chip_txt);
+                    ImGui::Dummy(ImVec2(cw, ch));
+                }
+            } else if (dk_menu_skin_ok() && dk_menu_game_text_covered(hr->label)) {
                 ImGui::PushFont(nullptr, 17.0f * u);
                 float lh = ImGui::GetTextLineHeight();
                 ImGui::PopFont();
@@ -1063,12 +1880,33 @@ void build_menu(int fb_w, int fb_h)
     }
     ImGui::PopFont();
     ImGui::EndChild();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(2);
 
     /* ── The footer: a chip per key, its job after it ── */
     {
         auto chip = [&](const char *key, const char *label, ImVec4 bg, ImVec4 fg) {
+            if (graffiti) {
+                /* v4, skin off: the key as a HUD tile (corners cut,
+                 * keylined), drawn over a plate that only holds the
+                 * place, and its job in the HUD's white. */
+                const ImVec2 kp = ImGui::GetCursorScreenPos();
+                const float kw = ImGui::CalcTextSize(key).x + 12.0f * u, kh = 26.0f * u;
+                ImGui::Dummy(ImVec2(kw, kh));
+                ImVec2 t[6];
+                const int n = hk_cut(t, kp.x, kp.y, kw - 2.0f * u, kh, 2.0f * u, 4.0f * u);
+                wdl->AddConvexPolyFilled(t, n, u32(bg));
+                /* A black key on the black strip needs the value
+                 * tiles' grey edge to show at all. */
+                if (bg.x == kHkStrip.x && bg.y == kHkStrip.y && bg.z == kHkStrip.z)
+                    wdl->AddPolyline(t, n, u32(kHkEmpty), 1.2f * u, ImDrawFlags_Closed);
+                wdl->AddText(ImVec2(kp.x + 7.0f * u, kp.y + (kh - ImGui::GetTextLineHeight()) * 0.5f), u32(fg), key);
+                ImGui::SameLine(0.0f, 6.0f * u);
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (kh - ImGui::GetTextLineHeight()) * 0.5f);
+                ImGui::TextColored(kHkWhite, "%s", label);
+                ImGui::SameLine(0.0f, 16.0f * u);
+                return;
+            }
             plate(key, ImVec2(ImGui::CalcTextSize(key).x + 12.0f * u, 26.0f * u), bg, fg);
             ImGui::SameLine(0.0f, 6.0f * u);
             ImGui::TextColored(kFoot, "%s", label);
@@ -1087,7 +1925,15 @@ void build_menu(int fb_w, int fb_h)
              * top edge. Skin off keeps the hairline exactly. */
             ImVec2 fp = ImGui::GetCursorScreenPos();
             float fw = ImGui::GetContentRegionAvail().x;
-            if (dk_menu_skin_ok())
+            if (graffiti) {
+                /* v4: the key line on the HUD's black strip, leaning
+                 * as every HUD strip does, in place of the game's teal
+                 * panel art (skin) or the hairline (skin off). */
+                ImVec2 bar[4];
+                const float bh = 7.0f * u + 26.0f * u + 5.0f * u;
+                hk_para(bar, fp.x - 10.0f * u, fp.y - 3.0f * u, fw + 14.0f * u, bh, 6.0f * u);
+                wdl->AddConvexPolyFilled(bar, 4, u32(kHkStrip));
+            } else if (dk_menu_skin_ok())
                 dk_menu_draw_panel_wash(wdl, ImVec2(fp.x - 10.0f * u, fp.y - 3.0f * u),
                                         ImVec2(fp.x + fw + 10.0f * u, fp.y + 7.0f * u + 24.0f * u + 5.0f * u),
                                         0.35f, 10.0f * u);
@@ -1105,7 +1951,7 @@ void build_menu(int fb_w, int fb_h)
              * laid-out version mixed 26u Button chips with 24u
              * images on a shared top edge, and the Button's label
              * placement left DPAD riding left in its chip
-             * (Brandon's crop). The job words take the brightened
+             * The job words take the brightened
              * footer grey (kFootBright) for the teal field. */
             const float ih = 24.0f * u;
             ImVec2 fp0 = ImGui::GetCursorScreenPos();
@@ -1124,7 +1970,7 @@ void build_menu(int fb_w, int fb_h)
                 x += ih;
             };
             auto job = [&](const char *label) {
-                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(kFootBright), label);
+                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(graffiti ? kHkWhite : kFootBright), label);
                 x += 6.0f * u + ImGui::CalcTextSize(label).x + 16.0f * u;
             };
             /* Drawn pictogram chips (build I): no D-pad pictogram
@@ -1133,17 +1979,31 @@ void build_menu(int fb_w, int fb_h)
              * Title and the font pages), so the D-pad is a drawn
              * cross and Minus a drawn dash, in the footer's own
              * chip language -- drawn iconography, not game art. */
+            /* A drawn key's face. GRAFFITI draws it as the HUD's
+             * tile (black, corners cut, keylined) beside the game's
+             * own tiles; CLASSIC keeps its rounded chip. */
+            auto key_face = [&](float kx, float kw) {
+                if (graffiti) {
+                    ImVec2 kp[6];
+                    const int n = hk_cut(kp, kx, fp0.y, kw - 2.0f * u, ih, 2.0f * u, 4.0f * u);
+                    /* v4: on the footer's black strip the key is ink
+                     * with the value tiles' grey edge, or it vanishes. */
+                    wdl->AddConvexPolyFilled(kp, n, u32(kHkInk));
+                    wdl->AddPolyline(kp, n, u32(kHkEmpty), 1.2f * u, ImDrawFlags_Closed);
+                    return;
+                }
+                wdl->AddRectFilled(ImVec2(kx, fp0.y), ImVec2(kx + kw, fp0.y + ih), u32(kKeyFace), round);
+                wdl->AddRect(ImVec2(kx, fp0.y), ImVec2(kx + kw, fp0.y + ih), border, round, 1.0f, 0);
+            };
             auto dpad_chip = [&]() {
-                wdl->AddRectFilled(ImVec2(x, fp0.y), ImVec2(x + ih, fp0.y + ih), u32(kKeyFace), round);
-                wdl->AddRect(ImVec2(x, fp0.y), ImVec2(x + ih, fp0.y + ih), border, round, 1.0f, 0);
+                key_face(x, ih);
                 const float hw = 3.5f * u, hl = 7.5f * u, cx = x + ih * 0.5f;
                 wdl->AddRectFilled(ImVec2(cx - hw, cy - hl), ImVec2(cx + hw, cy + hl), u32(kKeyText), 1.5f * u);
                 wdl->AddRectFilled(ImVec2(cx - hl, cy - hw), ImVec2(cx + hl, cy + hw), u32(kKeyText), 1.5f * u);
                 x += ih;
             };
             auto dash_chip = [&]() {
-                wdl->AddRectFilled(ImVec2(x, fp0.y), ImVec2(x + ih, fp0.y + ih), u32(kKeyFace), round);
-                wdl->AddRect(ImVec2(x, fp0.y), ImVec2(x + ih, fp0.y + ih), border, round, 1.0f, 0);
+                key_face(x, ih);
                 wdl->AddRectFilled(ImVec2(x + ih * 0.5f - 5.0f * u, cy - 1.5f * u),
                                    ImVec2(x + ih * 0.5f + 5.0f * u, cy + 1.5f * u),
                                    u32(kKeyText), 1.5f * u);
@@ -1162,6 +2022,15 @@ void build_menu(int fb_w, int fb_h)
             x += 2.0f * u;
             tile(DK_SPR_TILE_R);
             job("TABS");
+            if (jump_strip) {
+                /* No trigger tile exists in the game's art either:
+                 * ZL ZR is a drawn chip in the same language. */
+                const float kw = ImGui::CalcTextSize("ZL ZR").x + 12.0f * u;
+                key_face(x, kw);
+                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(graffiti ? kHkWhite : kKeyText), "ZL ZR");
+                x += kw;
+                job("SECTIONS");
+            }
             /* The button that opens and closes the menu itself
              * (Minus: a tap, a half-second hold, or L+R+Minus --
              * xinput_device.c's menu_button_tick). Display only,
@@ -1173,23 +2042,26 @@ void build_menu(int fb_w, int fb_h)
              * plus the words. */
             if (g_focus_row >= 0 && g_focus_row < pg.nrows && rows[g_focus_row].kind == DK_R_SLIDER) {
                 tile(DK_SPR_TILE_A);
-                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(kFootBright), "+ DPAD: FINE STEP");
+                wdl->AddText(ImVec2(x + 6.0f * u, cy - lh * 0.5f), u32(graffiti ? kHkWhite : kFootBright), "+ DPAD: FINE STEP");
                 x += 6.0f * u + ImGui::CalcTextSize("+ DPAD: FINE STEP").x + 16.0f * u;
             }
             ImGui::Dummy(ImVec2(0.0f, ih));
         } else {
-            chip("DPAD", "MOVE", kKeyFace, kKeyText);
-            chip("A", "SELECT", kCyan, kInk);
-            chip("B", "BACK", kMagenta, kInk);
-            chip("L R", "TABS", kKeyFace, kKeyText);
+            /* GRAFFITI: A is the HUD's yellow (the player's own act),
+             * every other key its black with white letters. */
+            chip("DPAD", "MOVE", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
+            chip("A", "SELECT", graffiti ? kHkYelT : kCyan, graffiti ? kHkInk : kInk);
+            chip("B", "BACK", graffiti ? kHkStrip : kMagenta, graffiti ? kHkWhite : kInk);
+            chip("L R", "TABS", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
+            if (jump_strip) chip("ZL ZR", "SECTIONS", kHkStrip, kHkWhite);  /* only GRAFFITI has the strip */
             /* The button that opens and closes the menu itself (Minus:
              * a tap, a half-second hold, or L+R+Minus -- xinput_device.c's
              * menu_button_tick). Display only, like the other chips. */
-            chip("-", "CLOSE", kKeyFace, kKeyText);
+            chip("-", "CLOSE", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
             /* The fine step's footer name, shown while a slider
              * row holds the focus (build I). */
             if (g_focus_row >= 0 && g_focus_row < pg.nrows && rows[g_focus_row].kind == DK_R_SLIDER)
-                chip("A + DPAD", "FINE STEP", kKeyFace, kKeyText);
+                chip("A + DPAD", "FINE STEP", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
         }
         ImGui::PopFont();
     }
@@ -1216,10 +2088,40 @@ void build_menu(int fb_w, int fb_h)
          * the list could be picked from, but never backed out of. */
         if (g_choice_fresh)
             ImGui::OpenPopup("dkchoice");
-        ImGui::SetNextWindowPos(ImVec2(g_choice_anchor.x - g_choice_w, g_choice_anchor.y + 2.0f * u),
-                                ImGuiCond_Appearing);
-        ImGui::SetNextWindowSize(ImVec2(g_choice_w, 0.0f), ImGuiCond_Appearing);
+        /* Sized and placed before it opens, inside the body alone:
+         * auto height under a bottom row ran over the footer, and
+         * a long list (PLAY A TRACK) ran past the menu at both
+         * ends. A Selectable is one text line (imgui_widgets.cpp),
+         * so the list height is exact; taller than the body, it
+         * is capped to the body and scrolls, widened by the
+         * scrollbar so no name is clipped. */
+        const int nc0 = dk_menu_row_nchoices(r);
+        ImGui::PushFont(nullptr, 17.0f * u);
+        const float line_h = ImGui::GetTextLineHeight();
+        ImGui::PopFont();
+        const float list_h = 2.0f * 10.0f * u + 2.0f * u
+                           + (nc0 > 0 ? nc0 * line_h + (nc0 - 1) * ImGui::GetStyle().ItemSpacing.y : 0.0f);
+        const ChoiceBox box = choice_box(g_choice_row_y0, g_choice_anchor.y, list_h,
+                                         g_body_y0, g_body_y1, 2.0f * u);
+        const float pop_w = g_choice_w + (box.capped ? ImGui::GetStyle().ScrollbarSize + 4.0f * u : 0.0f);
+        /* Always, not Appearing: BeginPopup forces
+         * AlwaysAutoResize, and an Appearing size only overrides
+         * it on the first frame (imgui.cpp, size_set_by_api) --
+         * from the second frame the list would grow back to its
+         * full content height. The anchor and body are fixed
+         * while the list is open, so always is the same box. */
+        ImGui::SetNextWindowPos(ImVec2(g_choice_anchor.x - pop_w, box.y),
+                                ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(pop_w, box.h), ImGuiCond_Always);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * u, 10.0f * u));
+        /* v4: the list as a HUD strip, square and edged in the empty
+         * grey, the current pick on the yellow (popped below). */
+        if (graffiti) {
+            ImGui::PushStyleColor(ImGuiCol_PopupBg, kHkStrip);
+            ImGui::PushStyleColor(ImGuiCol_Border, kHkEmpty);
+            ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f * u);
+        }
         if (ImGui::BeginPopup("dkchoice")) {
             ImGui::PushFont(nullptr, 17.0f * u);
             const unsigned flags = dk_menu_row_flags(r);
@@ -1232,8 +2134,8 @@ void build_menu(int fb_w, int fb_h)
             for (int j = 0; j < nc; j++) {
                 bool sel = j == cur;
                 if (sel) {
-                    ImGui::PushStyleColor(ImGuiCol_Header, kOrange);
-                    ImGui::PushStyleColor(ImGuiCol_Text, kInk);
+                    ImGui::PushStyleColor(ImGuiCol_Header, graffiti ? kHkYelT : kOrange);
+                    ImGui::PushStyleColor(ImGuiCol_Text, graffiti ? kHkInk : kInk);
                 }
                 if (ImGui::Selectable(r->choices[j], sel)) {
                     r->set(r->arg, j);
@@ -1244,7 +2146,14 @@ void build_menu(int fb_w, int fb_h)
                 }
                 if (sel) {
                     ImGui::PopStyleColor(2);
-                    if (g_choice_fresh) ImGui::SetItemDefaultFocus();
+                    if (g_choice_fresh) {
+                        ImGui::SetItemDefaultFocus();
+                        /* A capped list opens on its current pick,
+                         * not at its head with the pick scrolled
+                         * away. */
+                        ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleCenterY |
+                                            ImGuiScrollFlags_NoScrollParent);
+                    }
                 }
             }
             g_choice_fresh = false;
@@ -1258,6 +2167,10 @@ void build_menu(int fb_w, int fb_h)
             g_restore_age = 0;
             g_choice_row = -1;
             g_choice_fresh = false;
+        }
+        if (graffiti) {
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor(2);
         }
         ImGui::PopStyleVar();
     }
@@ -1277,6 +2190,15 @@ void build_menu(int fb_w, int fb_h)
                                     ImVec2(0.0f, 0.5f));
             ImGui::SetNextWindowSize(ImVec2(mw, 0.0f), ImGuiCond_Appearing);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f * u, 16.0f * u));
+            /* v4: the dialog in the HUD's terms -- the black strip,
+             * square, the caution stripe in its danger red, the title
+             * and the confirm on its yellow (popped below). */
+            if (graffiti) {
+                ImGui::PushStyleColor(ImGuiCol_PopupBg, kHkStrip);
+                ImGui::PushStyleColor(ImGuiCol_Border, kHkEmpty);
+                ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+            }
             if (ImGui::BeginPopupModal("dkmodal", nullptr,
                                        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
@@ -1294,14 +2216,15 @@ void build_menu(int fb_w, int fb_h)
                             if (x1 > x0)
                                 dl->AddRectFilled(ImVec2(p.x + x0, p.y + row2 * bh),
                                                   ImVec2(p.x + x1, p.y + (row2 + 1) * bh),
-                                                  u32(k % 2 == 0 ? kOrange : kHazardInk));
+                                                  u32(k % 2 == 0 ? (graffiti ? kHkRed : kOrange) : kHazardInk));
                         }
                     }
                     ImGui::Dummy(ImVec2(w, 2.0f * bh + 10.0f * u));
                 }
                 {
                     const char *t = dk_menu_modal_title();
-                    plate(t, ImVec2(ImGui::CalcTextSize(t).x + 16.0f * u, 30.0f * u), kOrange, kInk);
+                    plate(t, ImVec2(ImGui::CalcTextSize(t).x + 16.0f * u, 30.0f * u),
+                          graffiti ? kHkYelT : kOrange, graffiti ? kHkInk : kInk);
                 }
                 ImGui::Dummy(ImVec2(0.0f, 8.0f * u));
                 ImGui::TextWrapped("%s", dk_menu_modal_body());
@@ -1309,10 +2232,11 @@ void build_menu(int fb_w, int fb_h)
                 const char *ok = action == DK_ACT_CHEAT_WARNING ? "A  I UNDERSTAND" : "A  CONFIRM";
                 const char *no = action == DK_ACT_CHEAT_WARNING ? "B  GO BACK" : "B  CANCEL";
                 bool close = false;
-                ImGui::PushStyleColor(ImGuiCol_Button, kOrange);
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kOrange);
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, kOrange);
-                ImGui::PushStyleColor(ImGuiCol_Text, kInk);
+                const ImVec4 okf = graffiti ? kHkYelT : kOrange;
+                ImGui::PushStyleColor(ImGuiCol_Button, okf);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, okf);
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, okf);
+                ImGui::PushStyleColor(ImGuiCol_Text, graffiti ? kHkInk : kInk);
                 if (ImGui::Button(ok, ImVec2(ImGui::CalcTextSize(ok).x + 20.0f * u, 34.0f * u))) {
                     dk_menu_modal_confirm();
                     close = true;
@@ -1327,10 +2251,10 @@ void build_menu(int fb_w, int fb_h)
                 float no_w = ImGui::CalcTextSize(no).x + 20.0f * u;
                 ImGui::SameLine(0.0f, 0.0f);
                 ImGui::SetCursorPosX(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - no_w);
-                ImGui::PushStyleColor(ImGuiCol_Button, kChipFace);
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kActFace);
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, kChipFace);
-                ImGui::PushStyleColor(ImGuiCol_Text, kMagenta);
+                ImGui::PushStyleColor(ImGuiCol_Button, graffiti ? kHkInk : kChipFace);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, graffiti ? kHkEmpty : kActFace);
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, graffiti ? kHkInk : kChipFace);
+                ImGui::PushStyleColor(ImGuiCol_Text, graffiti ? kHkWhite : kMagenta);
                 if (ImGui::Button(no, ImVec2(no_w, 34.0f * u))) {
                     dk_menu_modal_cancel();
                     close = true;
@@ -1366,6 +2290,10 @@ void build_menu(int fb_w, int fb_h)
                  * staying armed and invisible for good. */
                 g_modal_shown = DK_ACT_NONE;
             }
+            if (graffiti) {
+                ImGui::PopStyleVar(2);
+                ImGui::PopStyleColor(2);
+            }
             ImGui::PopStyleVar();
         } else {
             g_modal_shown = DK_ACT_NONE;
@@ -1384,7 +2312,7 @@ void build_menu(int fb_w, int fb_h)
  * top at 720p -- the skin's message-panel art washed as the panel
  * with a cyan cap on its top edge, the artist small in cyan over
  * the title in the game's font. This is Direction B of the restyle
- * concepts, Brandon's pick (Nov 5) from the mocked directions: his
+ * concepts, picked (Nov 5) from the mocked directions: the
  * earlier centre bar was a proof of idea, and of the letterbox, the
  * above-the-health-bar panel and the spray-tag ribbon he chose
  * this one, with the panel exactly the health bar's width.
@@ -1392,7 +2320,7 @@ void build_menu(int fb_w, int fb_h)
  * A title that fits the panel's inner box stands still for 3.5 s.
  * A longer one scrolls through it from right to left, clipped to
  * the inner box -- and loops: three passes in all, with a 0.45 s
- * empty beat between passes (Brandon's refinement: a single pass
+ * empty beat between passes (a refinement: a single pass
  * was easy to miss in the seconds an area entry takes). A custom
  * file has no artist: the panel shrinks to the title alone.
  * Scroll speed 230 px/s at 720p, scaled with the frame height, as
@@ -1433,6 +2361,11 @@ static void np_upper(char *dst, size_t n, const char *src)
     dst[i] = 0;
 }
 
+/* Left edge of a redrawn HUD's top-right block this frame (0: none drawn).
+ * hud_style_draw sets it before the banner lays out, so the banner can
+ * stay clear of pieces that are not where the game's own bar was. */
+static float s_hud_top_x;
+
 static void now_playing_update(int fb_w, int fb_h, int draw)
 {
     char abuf[96], tbuf[192];
@@ -1459,6 +2392,13 @@ static void now_playing_update(int fb_w, int fb_h, int draw)
     float y0 = 0.0041667f * H;
     int two = s_npui.artist[0] != 0;
     float bh = (two ? 56.0f : 34.0f) * s;
+    /* A redrawn HUD puts its health bar higher, in the band this panel
+     * uses, and the panel (on the foreground list) would cover it: end
+     * the panel just short of that block instead. */
+    if (s_hud_top_x > 0.0f && x1 > s_hud_top_x - 8.0f * s) {
+        x1 = s_hud_top_x - 8.0f * s;
+        x0 = x1 - 0.29375f * W;
+    }
     float pad = 14.0f * s;
     float ink_t = 18.0f * s, ink_a = 11.0f * s;
     float speed = 230.0f * s;
@@ -1539,6 +2479,93 @@ void dk_imgui_menu_warm(void)
     }
 }
 
+/* ---- The HUD styles --------------------------------------------------------
+ * HUD STYLE REFINED, REMADE or DECK: the pieces the port caught the game drawing
+ * this moment (port/recomp_manual.c, which also left the originals out),
+ * redrawn by dk_hudkit.c as one run of untextured triangles (the font
+ * atlas' white texel) on the background list, so the HUD costs one draw
+ * command and sits under any banner. Weak, so a build without the port's
+ * half links and draws nothing. */
+extern "C" {
+void dk_ui_pic_rect(int *r);
+__attribute__((weak)) int xbox_hud_style(void);
+__attribute__((weak)) void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed,
+                                         int *boosting);
+__attribute__((weak)) void xbox_hud_rider(char *out, size_t n);
+}
+
+static int hud_pending(void)
+{
+    int show[3] = { 0, 0, 0 }, cans, cap, boosting;
+    float hp, speed;
+    if (!xbox_hud_style || !xbox_hud_read || !xbox_hud_style())
+        return 0;
+    xbox_hud_read(show, &hp, &cans, &cap, &speed, &boosting);
+    return show[0] || show[1] || show[2];
+}
+
+static void hud_style_draw(int fb_w, int fb_h, float dt)
+{
+    static HkVert verts[HK_MAX_VERTS];
+    /* A hit leaves the lost health white for a moment, then it drains:
+     * the trail holds for 0.35 s and falls at a full bar per 0.6 s. */
+    static float trail = 1.0f, hold;
+    HkBuf b = { verts, 0, HK_MAX_VERTS, 0 };
+    HkState s;
+    int show[3] = { 0, 0, 0 }, style, i;
+    s_hud_top_x = 0.0f;
+    if (!xbox_hud_style || !xbox_hud_read || !(style = xbox_hud_style()))
+        return;
+    memset(&s, 0, sizeof s);
+    xbox_hud_read(show, &s.health, &s.cans, &s.cans_cap, &s.speed, &s.boosting);
+    if (s.health >= trail) {
+        trail = s.health;
+        hold = 0.35f;
+    } else if ((hold -= dt) < 0) {
+        trail -= dt / 0.6f;
+        if (trail < s.health) trail = s.health;
+    }
+    s.show_health = show[0]; s.health_trail = trail;
+    s.show_cans = show[1];
+    s.show_speed = show[2];
+    s.group = ',';
+    if (style == 3 && xbox_hud_rider)
+        xbox_hud_rider(s.rider, sizeof s.rider);     /* "" until options name it: SIDE B */
+    if (style == 3) {
+        /* the Deck's motion (reels, heal spray, hit jolt, lamp flash,
+         * BOOST! pop, low health pulse) carries over between frames */
+        static HkDeckAnim deck_anim;
+        hk_deck_step(&deck_anim, &s, dt);
+        s.anim = &deck_anim;
+        /* the speed colour ramp and, on a boost, the hot tip, the paint
+         * flecks and the deck's glow */
+        s.deck_fx = HK_FX_RAMP | HK_FX_HOTTIP | HK_FX_STREAKS | HK_FX_GLOW;
+    }
+    int pic[4];
+    dk_ui_pic_rect(pic);
+    if (pic[2] <= 0 || pic[3] <= 0) { pic[0] = pic[1] = 0; pic[2] = fb_w; pic[3] = fb_h; }
+    hk_draw_deck(&b, &s, float(pic[2]), float(pic[3]));   /* DECK or CLASSIC only */
+    if (!b.n)
+        return;
+    for (i = 0; i < b.n; i++) { b.v[i].x += float(pic[0]); b.v[i].y += float(pic[1]); }
+    {
+        /* The banner's band is the top 1/12 of the frame. */
+        const float band = float(fb_h) / 12.0f;
+        float left = 0.0f;
+        for (i = 0; i < b.n; i++)
+            if (b.v[i].y < band && b.v[i].x > fb_w * 0.5f && (left == 0.0f || b.v[i].x < left))
+                left = b.v[i].x;
+        s_hud_top_x = left;
+    }
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    const ImVec2 uv = ImGui::GetIO().Fonts->TexUvWhitePixel;
+    dl->PrimReserve(b.n, b.n);
+    for (i = 0; i < b.n; i++) {
+        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx));
+        dl->PrimWriteVtx(ImVec2(b.v[i].x, b.v[i].y), uv, b.v[i].col);
+    }
+}
+
 void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
 {
     if (g_broken) return;
@@ -1566,6 +2593,8 @@ void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
     g_hold_r = buttons & DK_MENU_RIGHT ? g_hold_r + io.DeltaTime : 0.0f;
     feed_input(io, buttons);
     ImGui::NewFrame();
+    /* No redrawn HUD under the settings menu. */
+    s_hud_top_x = 0.0f;
     build_menu(fb_w, fb_h);
     /* The banner's clock runs while the menu is open, but the menu's
      * own panel owns the top of the screen: advance, do not draw. */
@@ -1583,7 +2612,7 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
         char abuf[96], tbuf[192];
         unsigned seq = dk_menu_nowplaying_poll(abuf, sizeof abuf,
                                                tbuf, sizeof tbuf);
-        if (!s_npui.active && (!seq || seq == s_npui.seen)) return;
+        if (!s_npui.active && (!seq || seq == s_npui.seen) && !hud_pending()) return;
     }
     ImGuiIO &io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(fb_w), float(fb_h));
@@ -1601,6 +2630,7 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
         s_last_t = now;
     }
     ImGui::NewFrame();
+    hud_style_draw(fb_w, fb_h, io.DeltaTime);
     now_playing_update(fb_w, fb_h, 1);
     ImGui::Render();
     dk_imgui_render(ImGui::GetDrawData(), fb_w, fb_h);

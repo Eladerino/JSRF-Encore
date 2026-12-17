@@ -39,6 +39,10 @@ static const char s_vs_prelude[] =
     "    vec4 u_surf; vec4 u_m[4]; vec4 u_vpoff; vec4 u_aa4;\n"
     "    uvec4 u_mode; uvec4 u_flags; vec4 u_attr[16];\n"
     "    vec4 u_fogp; uvec4 u_fogm; vec4 u_fogpl;\n"
+    /* u_wide: the true-wide clip-x transform (x scale k, y NDC shift a),
+     * appended last, same position as in nv2a_vs.glsl, nv2a_vs_fixed.glsl
+     * and UboVsDraw (nv2a_dk.c) -- the four must agree exactly. */
+    "    vec4 u_wide;\n"
     "};\n"
     /* All eight clip distances, as nv2a_vs.glsl writes them: deko3d enables
      * them all, and unwritten ones clipped shapes at random. */
@@ -93,10 +97,14 @@ static const char s_vs_prelude[] =
     /* u_aa4.zw: the pixel-centre shift at an internal resolution
      * (nv2a_vs.glsl, nv2a_clip). */
     "    sw.xy = nv2a_snap(sw.xy, w) + u_aa4.zw * w;\n"
-    "    return vec4(sw.x * u_surf.x - w, (sw.y * u_surf.y - w) * u_surf.w,\n"
+    "    vec4 c = vec4(sw.x * u_surf.x - w, (sw.y * u_surf.y - w) * u_surf.w,\n"
     /* Depth as the title computed it; the rasterizer clamps it per pixel
      * (nv2a_vs.glsl, nv2a_clip). Bit 2: the old per-vertex clamp. */
     "                (u_flags.x & 4u) != 0u && w > 0.0 ? clamp(z, 0.0, w) : z, w);\n"
+    /* Wide: scale NDC x by u_wide.x about the centre, then shift by
+     * u_wide.y (nv2a_vs.glsl, nv2a_clip). Identity (1, 0) when wide is off. */
+    "    c.x = u_wide.x * c.x + u_wide.y * c.w;\n"
+    "    return c;\n"
     "}\n";
 
 static const char s_vs_main[] =

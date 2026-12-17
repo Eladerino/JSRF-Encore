@@ -22,6 +22,7 @@
 /* The framebuffer size the menu lays itself out against. */
 int  dk_ui_fb_w(void);
 int  dk_ui_fb_h(void);
+void dk_ui_pic_rect(int *r);  /* x, y, w, h of the presented picture */
 
 /* Renderer state the menu shows or changes. */
 int         dk_ui_scale_choice(void);  /* 0 AUTO, 1 MAX, 2 1X, 3 1.5X, 4 2X, 5 3X, 6 4X */

@@ -456,20 +456,34 @@ void sw_log_flush(void)
     log_drain_final();
 }
 
+static Thread s_log_thread;
+static volatile int s_log_stop;
+static int s_log_thread_up;
+
 static void log_flusher(void *arg)
 {
     (void)arg;
-    for (;;) {
+    while (!s_log_stop) {
         svcSleepThread(250000000ull);
         log_drain();
     }
+}
+
+/* For an early, explained exit (no game files): the flusher is joined
+ * rather than left writing to the card while the runtime unmounts it. */
+static void stop_log_flusher(void)
+{
+    if (!s_log_thread_up) return;
+    s_log_stop = 1;
+    threadWaitForExit(&s_log_thread);
+    threadClose(&s_log_thread);
+    s_log_thread_up = 0;
 }
 
 static char s_logs_dir[1024];   /* <base>/Logs, for the profiler's file */
 
 static void open_log(const char *data)
 {
-    static Thread flusher;
     char logs[1024], last[1100], prev[1100], prev2[1100], prev3[1100], prev4[1100];
     const char *d = getenv("JSRF_LOG_DIRECT");
     snprintf(logs, sizeof logs, "%s/Logs", data);
@@ -501,8 +515,10 @@ static void open_log(const char *data)
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
     if (!s_log_direct
-        && R_SUCCEEDED(threadCreate(&flusher, log_flusher, NULL, NULL, 0x4000, 0x2C, -2)))
-        threadStart(&flusher);
+        && R_SUCCEEDED(threadCreate(&s_log_thread, log_flusher, NULL, NULL, 0x4000, 0x2C, -2))) {
+        threadStart(&s_log_thread);
+        s_log_thread_up = 1;
+    }
     else
         s_log_direct = 1;
     atexit(log_drain_final);
@@ -569,6 +585,7 @@ static const char *const k_env[][2] = {
  * (presence) is left unset by 0, not set to "0". */
 static const struct { const char *name, *var; int presence; } k_opts[] = {
     { "widescreen",   "RECOMP_WIDESCREEN",   0 },
+    { "stretch",      "JSRF_WIDE_STRETCH",   0 },
     { "scale",        JSRF_SCALE_ENV,          0 },
     { "aniso",        "RECOMP_GL_ANISO",     0 },
     { "fps",          "RECOMP_FPS",          0 },
@@ -582,6 +599,7 @@ static const struct { const char *name, *var; int presence; } k_opts[] = {
     { "clock_cpu",    "JSRF_CLOCK_CPU",      0 },
     { "clock_gpu",    "JSRF_CLOCK_GPU",      0 },
     { "clock_mem",    "JSRF_CLOCK_MEM",      0 },
+    { "clock_floor",  "JSRF_CLOCK_FLOOR",    0 },
     { "dkserver",     "JSRF_DKSERVER",       0 },
     { "fast_gpu",     "RECOMP_NV2A_FLUSH_ACK", 0 },
     { "nintendo_layout", "RECOMP_NINTENDO_LAYOUT", 0 },
@@ -797,12 +815,13 @@ __attribute__((constructor(102))) static void switch_env(void)
      * asked for the filled-screen look on its own; that look is what
      * widescreen means now. A file that still carries the line and
      * does not ask for widescreen therefore reads as widescreen on,
-     * so nobody is dropped back to a pillarbox by the upgrade. The
-     * menu drops the line on its next options.txt write. */
+     * so nobody is dropped back to a pillarbox by the upgrade. Only
+     * when widescreen itself is absent: an explicit widescreen=0
+     * beside stretch=1 is the menu's 4:3, and must stay 4:3. */
     {
         const char *s = getenv("JSRF_WIDE_STRETCH");
         const char *w = getenv("RECOMP_WIDESCREEN");
-        if (s && atoi(s) != 0 && !(w && atoi(w) != 0)) {
+        if (s && atoi(s) != 0 && !(w && *w)) {
             setenv("RECOMP_WIDESCREEN", "1", 1);
             opt_note(" %s=%s", "widescreen(migrated)", "1");
         }
@@ -823,10 +842,30 @@ static int launched_as_applet(void)
     return !sw_mem_available();
 }
 
+/* One plain text screen, held until + is pressed. Only for problems
+ * found before the renderer takes the window: the libnx console owns
+ * the display here, and consoleUpdate is what puts each frame of it
+ * on screen (without it the text is never presented). */
+static void say_and_wait_for_plus(const char *message)
+{
+    PadState pad;
+    consoleInit(NULL);
+    fputs(message, stdout);
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padInitializeDefault(&pad);
+    while (appletMainLoop()) {
+        consoleUpdate(NULL);
+        padUpdate(&pad);
+        if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
+        svcSleepThread(20000000ULL);
+    }
+    consoleExit(NULL);
+}
+
 static void say_launch_mode_problem(void)
 {
-    consoleInit(NULL);
-    printf("JSRF Encore\n\n"
+    say_and_wait_for_plus(
+           "JSRF Encore\n\n"
            "This was started in applet mode (through the Album),\n"
            "which does not give the game enough memory or the\n"
            "system calls its memory design needs.\n\n"
@@ -834,15 +873,6 @@ static void say_launch_mode_problem(void)
            "hold R while launching any installed game, and pick\n"
            "JSRF Encore from the homebrew menu that opens.\n\n"
            "Press + to exit.\n");
-    PadState pad;
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-    padInitializeDefault(&pad);
-    while (appletMainLoop()) {
-        padUpdate(&pad);
-        if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
-        svcSleepThread(20000000ULL);
-    }
-    consoleExit(NULL);
 }
 
 /* First launch with only a disc image in game/: check it the way the
@@ -873,34 +903,93 @@ static int unpack_progress(void *ctx, uint64_t done, uint64_t total)
     return 0;
 }
 
-static void prepare_game_folder(const char *game)
+/* What the game folder holds: -1 when default.xbe is there (the
+ * extracted folder, the norm), otherwise how many disc images are,
+ * with the last one seen in iso when a buffer is given. */
+static int game_folder_images(const char *game, char *iso, size_t iso_n)
 {
     char xbe[1100];
     struct stat st;
-    snprintf(xbe, sizeof xbe, "%s/default.xbe", game);
-    if (stat(xbe, &st) == 0) return;   /* extracted folder: the norm */
-
-    DIR *d = opendir(game);
+    DIR *d;
     struct dirent *e;
-    char iso[1100] = "";
     int found = 0;
+    snprintf(xbe, sizeof xbe, "%s/default.xbe", game);
+    if (stat(xbe, &st) == 0) return -1;
+    if (iso && iso_n) iso[0] = '\0';
+    d = opendir(game);
     if (d) {
         while ((e = readdir(d)) != NULL) {
             if (ends_with_iso(e->d_name)) {
-                snprintf(iso, sizeof iso, "%s/%s", game, e->d_name);
+                if (iso && iso_n)
+                    snprintf(iso, iso_n, "%s/%s", game, e->d_name);
                 found++;
             }
         }
         closedir(d);
     }
+    return found;
+}
+
+static void log_game_problem(int found, const char *game)
+{
+    if (found > 1)
+        fprintf(stderr, "[SWITCH] %d disc images in %s; leave a "
+                        "single image there, or unpack one "
+                        "manually\n", found, game);
+    else
+        fprintf(stderr, "[SWITCH] no default.xbe and no disc image "
+                        "in %s\n", game);
+}
+
+/* No game, or more than one disc image: said on screen, before the
+ * debug server, the loading screen and every other thread starts.
+ * Those have no shutdown path, so finding this out after them used
+ * to end in the system error dialog instead of an explanation --
+ * and a fresh install, whose game folder starts empty, is exactly
+ * who meets it. Returns 1 when the screen was shown and the caller
+ * should stop. A single image, right or wrong, still goes through
+ * prepare_game_folder below as before. */
+static int say_game_problem(const char *game)
+{
+    int found = game_folder_images(game, NULL, 0);
+    char message[2048];
+    if (found < 0 || found == 1) return 0;
+    log_game_problem(found, game);
+    if (found > 1)
+        snprintf(message, sizeof message,
+                 "JSRF Encore\n\n"
+                 "%d disc images were found in:\n\n"
+                 "  %s\n\n"
+                 "Leave a single .iso there, or unpack one yourself\n"
+                 "so that folder holds default.xbe and the Media\n"
+                 "folder. Then start JSRF Encore again.\n\n"
+                 "Press + to exit.\n", found, game);
+    else
+        snprintf(message, sizeof message,
+                 "JSRF Encore\n\n"
+                 "No game files were found.\n\n"
+                 "The game does not come with this port. Copy your\n"
+                 "own copy of the standalone US disc of Jet Set\n"
+                 "Radio Future to:\n\n"
+                 "  %s\n\n"
+                 "Put either default.xbe and the Media folder there,\n"
+                 "or a single .iso disc image, which the first\n"
+                 "launch will unpack for you.\n\n"
+                 "Then start JSRF Encore again.\n\n"
+                 "Press + to exit.\n", game);
+    say_and_wait_for_plus(message);
+    return 1;
+}
+
+static void prepare_game_folder(const char *game)
+{
+    char iso[1100] = "";
+    int found = game_folder_images(game, iso, sizeof iso);
+    if (found < 0) return;   /* extracted folder: the norm */
     if (found != 1) {
-        if (found > 1)
-            fprintf(stderr, "[SWITCH] %d disc images in %s; leave a "
-                            "single image there, or unpack one "
-                            "manually\n", found, game);
-        else
-            fprintf(stderr, "[SWITCH] no default.xbe and no disc image "
-                            "in %s\n", game);
+        /* say_game_problem has already stopped the launch for this;
+         * kept so this function still refuses on its own. */
+        log_game_problem(found, game);
         return;
     }
 
@@ -1162,6 +1251,137 @@ static void clock_check_once(void)
     }
 }
 
+/* ---- clock floor: raise-only to stock, handheld only, default on ----
+ *
+ * Why: a boot can draw GPU 307 MHz instead of 384 (the "lottery",
+ * roughly one boot in three on the test console). A run on that draw
+ * fails the stock-clock gate and has to be thrown away and rebooted,
+ * which costs flights a lot of time. clock_check_once() above
+ * fixed it at start, but it is off by default, so players and every
+ * flight without clock_watch=1 still drew the short straw.
+ *
+ * What: at boot and then every 2 s (the perf reporter's round), read
+ * the three rates; in handheld mode, any domain that reads BELOW its
+ * floor is set back to the floor. The floor is stock (1020 / 384 /
+ * 1331.2 MHz), or a lower clock_cpu/gpu/mem override when clock_watch
+ * is on, so a deliberate under-clock test is not undone. It never
+ * lowers a rate and never sets above the floor, so a boosted title or
+ * a sys-clk overclock is left alone and still shows in the [SWPERF]
+ * clocks line: the two reasons the old check stayed off by default (it
+ * could fight sys-clk, and it could hide a boosted launch title by
+ * pulling it back to stock) do not apply to a raise-only floor.
+ * Docked it does nothing (docked rates are above these floors anyway,
+ * and the dock is the system's call). Every correction is logged.
+ *
+ * Tug-of-war guard: if something keeps pulling a rate back down
+ * (sys-clk set below stock, say), a 4th apply event inside 60 s stands
+ * the floor down for the rest of the boot, logged, rather than fight.
+ *
+ * The rule is the one the SPM port ships and has run on hardware
+ * (raise-only to stock, handheld only, stand down on a tug-of-war),
+ * written here around JSRF's own clock helpers.
+ * clock_floor=0 in options.txt turns it off.
+ *
+ * clock_floor_decide() is kept free of libnx calls so the host test
+ * (tests/clock_floor) can compile it verbatim. */
+typedef struct {
+    u64 apply_tick[3];   /* ticks of the last three apply events, oldest first */
+    int applies;         /* apply events this boot */
+    int stood_down;      /* the tug-of-war guard fired: inactive for the boot */
+} ClockFloor;
+
+/* Returns a mask of the domains (bit i = k_clock_mods[i]) to raise to
+ * floor_hz[i] now, 0 for nothing to do, or -1 when this call stood the
+ * floor down. A domain that read 0 (unreadable) is never touched. */
+static int clock_floor_decide(ClockFloor *f, const u32 hz[3], const u32 floor_hz[3],
+                              u64 now, u64 window)
+{
+    int i, mask = 0;
+    if (f->stood_down) return 0;
+    for (i = 0; i < 3; i++)
+        if (hz[i] != 0 && hz[i] < floor_hz[i]) mask |= 1 << i;
+    if (!mask) return 0;
+    if (f->applies >= 3 && now - f->apply_tick[0] < window
+        && now - f->apply_tick[1] < window && now - f->apply_tick[2] < window) {
+        f->stood_down = 1;
+        return -1;
+    }
+    f->applies++;
+    f->apply_tick[0] = f->apply_tick[1];
+    f->apply_tick[1] = f->apply_tick[2];
+    f->apply_tick[2] = now;
+    return mask;
+}
+/* ---- end clock_floor_decide ---- */
+
+static ClockFloor s_floor;
+static int s_floor_on = -1;   /* -1: options not read yet */
+static u32 s_floor_hz[3] = { 1020000000u, 384000000u, 1331200000u };
+
+/* Rates in Hz, not truncated MHz: stock EMC is 1331.2 MHz, and a floor
+ * of 1331.0 would never match a read. Returns how many were read. */
+static int clocks_read_hz(u32 hz[3])
+{
+    int i, n = 0;
+    if (!clocks_init_ok()) return 0;
+    for (i = 0; i < 3; i++) {
+        ClkrstSession s;
+        hz[i] = 0;
+        if (R_SUCCEEDED(clkrstOpenSession(&s, k_clock_mods[i].id, 3))) {
+            if (R_FAILED(clkrstGetClockRate(&s, &hz[i]))) hz[i] = 0;
+            clkrstCloseSession(&s);
+        }
+        if (hz[i]) n++;
+    }
+    return n;
+}
+
+static void clock_floor_step(void)
+{
+    u32 hz[3];
+    int mask, i;
+    if (s_floor_on < 0) {
+        const char *e = getenv("JSRF_CLOCK_FLOOR");
+        const char *w = getenv("JSRF_CLOCK_WATCH");
+        s_floor_on = !(e && atoi(e) == 0);
+        /* clock_watch's overrides are already capped at stock; a lower
+         * one becomes that domain's floor. */
+        if (w && atoi(w) != 0)
+            for (i = 0; i < 3; i++)
+                if (s_clock_want_mhz[i] < k_clock_mods[i].stock_mhz)
+                    s_floor_hz[i] = s_clock_want_mhz[i] * 1000000u;
+        if (!s_floor_on)
+            fprintf(stderr, "[SWITCH] clockfloor: off (clock_floor=0)\n");
+        else if (!clocks_init_ok())
+            fprintf(stderr, "[SWITCH] clockfloor: rates not readable, floor inactive\n");
+        else
+            fprintf(stderr, "[SWITCH] clockfloor: on, handheld floor cpu %u, gpu %u, mem %u MHz\n",
+                    s_floor_hz[0] / 1000000u, s_floor_hz[1] / 1000000u, s_floor_hz[2] / 1000000u);
+    }
+    if (!s_floor_on || s_floor.stood_down || !clocks_init_ok()) return;
+    if (appletGetOperationMode() != AppletOperationMode_Handheld) return;
+    if (clocks_read_hz(hz) == 0) return;
+    mask = clock_floor_decide(&s_floor, hz, s_floor_hz, armGetSystemTick(),
+                              armGetSystemTickFreq() * 60);
+    if (mask < 0) {
+        fprintf(stderr, "[SWITCH] clockfloor: tug-of-war, %d applies in 60 s, standing down for this boot\n",
+                s_floor.applies + 1);
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        ClkrstSession s;
+        int ok = 0;
+        if (!(mask & (1 << i))) continue;
+        if (R_SUCCEEDED(clkrstOpenSession(&s, k_clock_mods[i].id, 3))) {
+            ok = R_SUCCEEDED(clkrstSetClockRate(&s, s_floor_hz[i]));
+            clkrstCloseSession(&s);
+        }
+        fprintf(stderr, "[SWITCH] clockfloor: %s %u -> %u MHz%s (apply #%d)\n",
+                k_clock_mods[i].name, hz[i] / 1000000u, s_floor_hz[i] / 1000000u,
+                ok ? "" : " refused", s_floor.applies);
+    }
+}
+
 /* [VBLJIT] accumulator reader (kernel_bridge.c; declared in
  * nv2a_backend.h, which this TU does not include). */
 extern int kernel_vblank_jitter(double *, double *, double *);
@@ -1218,6 +1438,7 @@ static void perf_reporter(void *arg)
                 fprintf(stderr, "[VBLJIT] n=%d mean=%.0f p50=%.0f p90=%.0f\n",
                         vjn, vjm, vjp50, vjp90);
         }
+        clock_floor_step();
         if (round % 15 == 0) log_clocks();
     }
 }
@@ -1572,6 +1793,18 @@ int nv_switch_main(int argc, char **argv, int (*host)(void))
 #else
     fprintf(stderr, "[SWITCH] thread pointer: soft (libnx call)\n");
 #endif
+    /* The game folder is checked before anything below starts a
+     * thread or takes the window, so a missing game is a plain
+     * screen and a clean exit. The old-folder move has already run
+     * (its constructor, before main), so an upgrading player whose
+     * game moved never sees this, and applet mode was refused above.
+     * The log flusher may be running by now; it is stopped and the
+     * log drained before returning. */
+    if (say_game_problem(game)) {
+        stop_log_flusher();
+        log_drain_final();
+        return 0;
+    }
 #if defined(JSRF_DEKO3D)
     /* The debug server: starts only when dkserver=1 in options.txt
      * (JSRF_DKSERVER) asks for it; the call is inert otherwise. Early
@@ -1600,6 +1833,7 @@ int nv_switch_main(int argc, char **argv, int (*host)(void))
     /* The main thread only waits from here on, but it may wait anywhere. */
     svcSetThreadCoreMask(CUR_THREAD_HANDLE, 0, app_core_mask());
     clock_check_once();
+    clock_floor_step();   /* the boot check: before the engine's first frame */
     start_perf_log();
 
     call.host = host;

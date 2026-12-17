@@ -1,0 +1,117 @@
+/* The drawing kit for the redrawn HUDs (Remade and Refined): every piece
+ * built from flat triangles in code, so it scales to any render size and
+ * costs one draw call (all of it untextured, it batches into a single ImGui
+ * draw list command).
+ *
+ * The look follows the original's own language (black strips with bar
+ * marks, keylined digits, square icon tiles, yellow for the player, cyan
+ * for progress) with every shape and glyph drawn here from scratch: no
+ * shape, glyph or texture comes from the game or from another project.
+ * Where the game's own font is wanted later it is loaded at run time from
+ * the player's disc, and this lettering stays as the fallback.
+ *
+ * Plain C with no deko3d or ImGui dependency, so the same code draws the
+ * HUD in game (nv2a_dk_menu_imgui.cpp) and the host mockup
+ * (tools/switch/hud_mockup.c). */
+#ifndef DK_HUDKIT_H
+#define DK_HUDKIT_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Colour is ImGui's packing (R in the low byte, A in the high byte), so a
+ * vertex can go straight into an ImDrawList. */
+typedef struct { float x, y; uint32_t col; } HkVert;
+
+/* Triangles, three vertices each, written into caller-owned memory. A full
+ * HUD stays well under HK_MAX_VERTS; past it, pieces are dropped (counted
+ * in `dropped`), never written out of bounds. */
+#define HK_MAX_VERTS 32768
+typedef struct { HkVert *v; int n, cap, dropped; } HkBuf;
+
+/* What to draw. Each show_ flag means "the game would show its own piece
+ * now"; a piece with its flag off is not drawn at all. */
+/* The Deck style's motion, kept between frames by whoever draws it (the
+ * overlay in game, the mockup's clips). hk_deck_step moves it on by dt from
+ * what the HUD shows now; a NULL HkState.anim draws the Deck still. */
+typedef struct {
+    int   primed;
+    float clock;            /* seconds since the first step */
+    float reel;             /* the reels' turn, radians */
+    float last_health;      /* health at the last step */
+    float shown_health;     /* health as drawn: eases up after a heal */
+    float heal_from, heal_age;
+    float hit_age, hit_size;
+    float boost_age;        /* since BOOST! was tagged */
+    float lamp_age[4];      /* since each lamp filled */
+    int   was_ready, lamps_lit;
+} HkDeckAnim;
+
+typedef struct {
+    int   show_health;
+    float health;           /* 0..1 of this character's maximum */
+    float health_trail;     /* 0..1, health a moment ago: drawn white above `health` */
+    int   show_cans;
+    int   cans, cans_cap;   /* cap 0: not known, one arrow per 10 cans held */
+    int   show_speed;
+    float speed;            /* 0..1 */
+    int   boosting;
+    int   show_score;
+    uint32_t score;
+    int   show_combo;
+    uint32_t combo_points, combo_mult, tricks;
+    int   show_tags;
+    int   tags_done, tags_total;
+    int   show_area;
+    char  area[40];         /* upper case; the kit draws A-Z, 0-9 and a little punctuation */
+    int   show_race;        /* the race block replaces the score */
+    int   race_pos, lap, laps;
+    int   show_timer;
+    float timer_s;
+    int   show_soul;
+    int   soul_no;
+    char  group;            /* thousands separator: ',' '.' or ' ' */
+    char  rider[24];        /* the active rider's name for the Deck style's label; empty shows SIDE B */
+    const HkDeckAnim *anim; /* the Deck style's motion; NULL draws it still */
+    unsigned deck_fx;       /* HK_FX_ bits: the Deck's speed and boost extras (the game sets all four) */
+} HkState;
+
+/* Lay the HUD out for a w x h frame and append it to b. Pieces sit at the
+ * frame's own edges, so a widescreen frame puts them in its corners rather
+ * than in the middle 4:3. Returns the vertices written. */
+int hk_draw(HkBuf *b, const HkState *s, float w, float h);
+
+/* The Refined style: the original's own pieces and places (health bar,
+ * can and count, speed wedge, at the right) redrawn clean, upright and
+ * flat. The race position and lap stay the game's in this style. */
+int hk_draw_refined(HkBuf *b, const HkState *s, float w, float h);
+
+/* The Deck style, Encore's own look: the health, cans and boosts as a
+ * cassette deck top right (health sprayed along the tape between two
+ * reels, the rider's name on the label, a tape counter and three boost
+ * lamps, BOOST! tagged over the label once a boost is ready), and speed as
+ * a band of sprayed paint bottom right. Score, timer, area, tags and soul
+ * are Remade's pieces. */
+#define HK_FX_RAMP     1u   /* speed band shifts cyan, green, yellow with speed */
+#define HK_FX_HOTTIP   2u   /* boosting: pink to a flickering white-hot tip */
+#define HK_FX_STREAKS  4u   /* boosting: flecks of paint spatter up and back off the tip */
+#define HK_FX_GLOW     8u   /* boosting: pink glow round the deck, reels blur */
+int hk_draw_deck(HkBuf *b, const HkState *s, float w, float h);
+
+/* Move the Deck's motion on by dt seconds from what s shows now: the reels
+ * turn with speed, a heal sprays on, a hit jolts the deck, a filled lamp
+ * flashes and BOOST! pops in. Call once a frame before hk_draw_deck, with
+ * s->anim pointing at a. */
+void hk_deck_step(HkDeckAnim *a, const HkState *s, float dt);
+
+/* A sheet of the kit's lettering and icons at large size, for judging the
+ * shapes (the host mockup only; nothing in game calls it). */
+int hk_draw_specimen(HkBuf *b, float w, float h);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

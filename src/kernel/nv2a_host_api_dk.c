@@ -11,6 +11,7 @@
  * compiled only into Deko3D builds (src/kernel/CMakeLists.txt), so the
  * OpenGL build's own definitions are never duplicated.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -56,11 +57,12 @@ static float g_wide_aspect = 16.0f / 9.0f, g_wide_s = 0.75f;
 
 void nv2a_set_wide_aspect(float a)
 {
-    if (!(a >= 16.0f / 9.0f)) a = 16.0f / 9.0f;     /* NaN too */
-    if (a > 2.4f) a = 2.4f;
-    if (a == g_wide_aspect) return;
-    g_wide_s = (a == 16.0f / 9.0f) ? 0.75f : 4.0f / (3.0f * a);
-    g_wide_aspect = a;
+    /* Deko3D true wide is 16:9 only: the presenter un-squeezes to
+     * 16:9, so honouring a wider RECOMP_WIDE_ASPECT in the squeeze
+     * alone would show the wrong shape. */
+    (void)a;
+    g_wide_aspect = 16.0f / 9.0f;
+    g_wide_s = 0.75f;
 }
 
 float nv2a_wide_aspect(void) { return g_wide_aspect; }
@@ -70,14 +72,17 @@ int nv2a_widescreen(void)
 {
     if (g_wide < 0) {
         const char *v = getenv("RECOMP_WIDESCREEN");
-        if (v && *v) g_wide = atoi(v) != 0;
+        int said = v && *v;
+        if (said) g_wide = atoi(v) != 0;
         else g_wide = 0;
         /* Merge migration (2026-11-15): the stretch look is part of
          * widescreen now, so a JSRF_WIDE_STRETCH=1 line left in an
          * options file from before the merge reads as widescreen on.
          * The Switch loader does the same to the environment itself;
-         * this covers any start path that reaches here first. */
-        if (!g_wide && (v = getenv("JSRF_WIDE_STRETCH")) != NULL && atoi(v) != 0)
+         * this covers any start path that reaches here first. Only
+         * when widescreen itself is absent: an explicit widescreen=0
+         * beside stretch=1 is the menu's 4:3, and must stay 4:3. */
+        if (!said && (v = getenv("JSRF_WIDE_STRETCH")) != NULL && atoi(v) != 0)
             g_wide = 1;
         if ((v = getenv("RECOMP_WIDE_ASPECT")) != NULL && atof(v) > 0.0)
             nv2a_set_wide_aspect((float)atof(v));
@@ -94,23 +99,87 @@ static volatile int g_wide_scene = 1;
 
 void nv2a_set_wide_scene(int on) { g_wide_scene = on ? 1 : 0; }
 
-/* The stretch look merged into widescreen (2026-11-15): there is one
- * display mode now -- widescreen on presents the untouched 4:3 picture
- * filling the screen, and the guest-side widening never runs. This
- * function used to latch JSRF_WIDE_STRETCH from the environment once,
- * with no setter anywhere, so after a boot with the line set, the
- * guest side disagreed with the presenter for the whole session
- * (issue #4's "didn't show as off"). Its answer now follows the
- * merged widescreen state live, through the same state the menu's
- * row drives, which makes nv2a_wide_scene() false under every option
- * combination by construction. JSRF_WIDE_STRETCH itself survives
- * only as the migration input read in nv2a_widescreen() above. */
-static int nv2a_wide_stretch(void)
+/* The stretch look is a state of its own again (2026-11-24, WIDE5 step 1):
+ * the Nov 15 merge folded it into widescreen, which made nv2a_wide_scene()
+ * false under every option combination by construction and killed the
+ * guest-side widening. Three modes now, all through the existing pieces:
+ * widescreen off is 4:3 letterbox; on with stretch on is the shipped
+ * stretch fill; on with stretch off is true wide (the guest widens the
+ * camera and present() un-squeezes). Stretch defaults ON -- the shipped
+ * behaviour -- and is latched once from JSRF_WIDE_STRETCH (options.txt's
+ * `stretch=` line, mapped by the Switch loader); the menu writes it live
+ * via nv2a_set_wide_stretch() only for a live 4:3/stretch change;
+ * a change involving true wide is stored for the next start (menu). A pre-merge JSRF_WIDE_STRETCH=1 line still
+ * reads as widescreen on through the migration in nv2a_widescreen(). */
+static int g_wide_stretch = -1;
+
+int nv2a_wide_stretch(void)
 {
-    return nv2a_widescreen();
+    if (g_wide_stretch < 0) {
+        const char *v = getenv("JSRF_WIDE_STRETCH");
+        g_wide_stretch = !(v && *v && atoi(v) == 0);
+    }
+    return g_wide_stretch;
+}
+
+void nv2a_set_wide_stretch(int on)
+{
+    g_wide_stretch = on ? 1 : 0;
+    fprintf(stderr, "[WIDE] wide_stretch: latch=%d\n", g_wide_stretch);
 }
 
 int nv2a_wide_scene(void)
 {
     return !nv2a_wide_stretch() && nv2a_widescreen() && g_wide_scene;
+}
+
+/* ---- true wide (the squeeze; the only true-wide architecture) ----------
+ * Widescreen on with stretch off. There is no mode key: the earlier
+ * per-draw classification is not in this build, so nothing can select
+ * it by default, by menu or by a stale options line.
+ *
+ * RECOMP_WS_HUD / RECOMP_WS_HOLD43 are the feature gates in the
+ * explicit default-on form ("on unless the value is 0"), latched
+ * once, so they apply from the next start. */
+int nv2a_ws_true_wide(void)
+{
+    return nv2a_widescreen() && !nv2a_wide_stretch();
+}
+
+int nv2a_ws_hud_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RECOMP_WS_HUD");
+        on = !(v && v[0] == '0');
+    }
+    return on;
+}
+
+int nv2a_ws_hold43_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RECOMP_WS_HOLD43");
+        on = !(v && v[0] == '0');
+    }
+    return on;
+}
+
+/* Wide culling is opt-in and off by default, unlike the HUD and
+ * hold-4:3 gates above: only an explicit RECOMP_WS_CULLING=1 turns it
+ * on, so an absent or legacy options file stays off. Latched once at
+ * first use, like those gates, so a menu change applies from the next
+ * start and the culling planes can never switch rules mid-session. */
+int nv2a_ws_culling_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RECOMP_WS_CULLING");
+        on = (v && v[0] == '1') ? 1 : 0;
+        fprintf(stderr, "[WS] wide culling setting %s (RECOMP_WS_CULLING=%d, "
+                        "opt-in, default off, restart-latched)\n",
+                on ? "on" : "off", on);
+    }
+    return on;
 }
