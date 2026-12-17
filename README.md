@@ -6,7 +6,7 @@
   <a href="https://github.com/Eladerino/jsrf-encore-nx/releases/latest"><b>Download</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
-  <a href="#jsrf-encore-in-development">In development</a> ·
+  <a href="#jsrf-encore-v060">v0.6.0</a> ·
   <a href="docs/switch-port.md">Port notes</a> ·
   <a href="#credits">Credits</a>
 </p>
@@ -29,10 +29,11 @@ Encore v0.6.0 is an EXPERIMENTAL pre-release.
 
 It boots and plays on real hardware: logos, title, saving and loading,
 character select and gameplay all work. The port aims at stock clocks
-(CPU 1020 MHz, GPU 384 MHz handheld and 768 MHz docked). Lighter areas
-hold the game's 60 frames a second cap, and the heaviest route we measure,
-the 99th Street tower patrol, ran at 36 to 38 frames a second in the last
-full measurement (v0.5.5). Nobody has played it from start to finish yet,
+(CPU 1020 MHz, GPU 384 MHz handheld and 768 MHz docked). There is no
+60 frames a second claim for v0.6.0. The last full measurement was
+v0.5.5, where the heaviest route we measure, the 99th Street tower
+patrol, ran at 36 to 38 frames a second; that number does not describe
+v0.6.0. Nobody has played it from start to finish yet,
 so expect bugs in later areas. Open issues and the testing setup are in the
 [port notes](docs/switch-port.md) and the [testing notes](docs/switch-testing-notes.md).
 
@@ -45,8 +46,9 @@ so expect bugs in later areas. Open issues and the testing setup are in the
   seven pages: Display, Graphics, Controller, Cheats, Music, Developer and
   Info, with help text for the selected row. Choices are saved and survive
   restarts unless a row says it lasts one session.
-- **Picture.** In the current release, widescreen stretch (on by default) or
-  the original 4:3. True widescreen is in development and is not in v0.5.7.
+- **Picture.** Widescreen stretch (on by default), true widescreen as an
+  option, or the original 4:3. Wide culling is a separate option, off by
+  default, and the extra scenery it draws costs performance.
   Internal resolution from 1x to 4x, anisotropic filtering,
   a frame rate counter, and optional CRT, vignette, anti-aliasing and
   sharpening filters, all off by default.
@@ -66,35 +68,35 @@ so expect bugs in later areas. Open issues and the testing setup are in the
   boot-time setting with a note on each line. Info > Reset All Settings puts
   everything back to the defaults without touching your save.
 
-## JSRF Encore in development
+## JSRF Encore v0.6.0
 
-This section is a provisional look at the next release. Nothing here is in
-the v0.5.7 download above, and there is no release date yet. If you just want
-to play, use the current release and the install steps on this page. Do not
-rename your working `sdmc:/switch/jsrf-unleashed/` folder by hand.
+v0.6.0 is an EXPERIMENTAL pre-release. The work below is in the v0.6.0
+download unless a line says it is not. A hands on sitting was not done
+for this pre-release, so the rows named NOT TESTED below are exactly
+that, and no claim is made for them. Do not rename your working
+`sdmc:/switch/jsrf-unleashed/` folder by hand; the first launch moves it.
 
-Already working in development builds on real hardware:
+In v0.6.0, with bounded hardware testing in development builds:
 
 - **True widescreen.** Gameplay fills 16:9 with a wider view instead of a
   stretched picture, with the health, spray cans and boost display moved to
   the screen edges. The boost effect has been fixed so it covers the full
-  width without seams. Stretch stays the default for now, and true
-  widescreen will be an option. Some scenes still need testing, including
+  width without seams. Stretch stays the default, and true widescreen
+  is an option. Some scenes still need testing, including
   dialogue, split screen and versus.
 - **Wide culling.** The option is built and off by default. Test captures
   show scenery at the far edges of the wider view that the game would
-  otherwise skip, and that extra scenery costs performance. The stacked
+  otherwise skip, and that extra scenery costs performance. A stacked
   development build has had a bounded hardware pass for this option. That
-  is not a performance claim, and none of this is in v0.5.7.
+  is not a performance claim.
 - **A new HUD.** Deck is the new look: a cassette deck labelled SIDE B,
   with health along the tape, a spray can counter and boost lamps, plus a
-  sprayed speed band. In development builds Deck is the default, and it
+  sprayed speed band. Deck is the default, and it
   is what resetting the settings returns to. Classic, the game's own
   display, is the other option. Those are the two HUD styles offered.
   Both have been captured on real hardware. Score, combo, trick, timer,
   race and soul pieces stay the game's own. Damage and low health, split
-  screen and dialogue still need hands on testing, and none of this is
-  in v0.5.7. [ReJet](https://github.com/Rossybergg/ReJet) by Rossybergg
+  screen and dialogue are NOT TESTED hands on in this pre-release. [ReJet](https://github.com/Rossybergg/ReJet) by Rossybergg
   set the bar for presentation here, and earlier HUD exploration in this
   project was heavily inspired by its Velocity and other HUD work. Full
   credit to ReJet for that inspiration. Deck is drawn from scratch in
@@ -106,8 +108,8 @@ Already working in development builds on real hardware:
 Each pair below is the same place and route in Shibuya Terminal, on
 the same Switch, with the named setting as the change being shown. They
 come from separate boots, so traffic and idle poses can vary. These are
-development build captures, not the current release, and the frame rate
-counter is off. Nothing here is a performance claim.
+development build captures, not captures of the exact v0.6.0 download,
+and the frame rate counter is off. Nothing here is a performance claim.
 
 **HUD.** Classic, the game's own display, then Deck (SIDE B). Health,
 spray cans, speed band and boost are the new pieces; the rest stays the
@@ -120,7 +122,7 @@ game's.
 
 **Picture.** Original 4:3, stretched 16:9, then true widescreen, all
 with Deck. True widescreen shows more at the sides instead of pulling
-the picture wider. Stretch is still the default in development builds.
+the picture wider. Stretch is still the default.
 
 <p>
   <img src="docs/images/encore-compare-picture-43.jpg" width="49%" alt="Real hardware capture in the original 4:3 picture">
@@ -142,7 +144,7 @@ The paired layout here was prompted by how clearly
 [ReJet](https://github.com/Rossybergg/ReJet) shows its own changes. The
 words, captures and code on this page are this project's own.
 
-Still being worked on or waiting on a clean hardware test:
+More of v0.6.0, its limits, and what is not in it:
 
 - **The Encore rename.** New name, icon and folder, with an automatic move
   from the old folder on first launch. The scripted end to end migration
@@ -153,20 +155,23 @@ Still being worked on or waiting on a clean hardware test:
   raises a below-stock clock back to stock; the floor itself never
   raises a clock above stock and never lowers one, so a sys-clk
   overclock is left alone. Set `clock_floor=0` in `options.txt` to turn
-  it off. This is not a performance claim.
-- **Enemy camera with the graffiti camera off.** A candidate fix is built.
-  It still needs a hands on test against enemies before it can ship.
-- **The Graffiti settings menu.** The new menu look is approved and a Switch
-  test build exists, using art and fonts loaded at run time from your own
+  it off. The registered clock gate is UNMET: in eight measured boots the
+  GPU drew the low clock every time and the floor corrected it to stock,
+  with no clean stock boot to compare against. Sleep and wake and docked
+  play are NOT TESTED. This is not a performance claim.
+- **Enemy camera with the graffiti camera off.** The candidate fix is in
+  this pre-release, but enemy lock is NOT TESTED hands on, so it is not
+  claimed as fixed.
+- **The Graffiti settings menu.** The new menu look is in v0.6.0, using
+  art and fonts loaded at run time from your own
   copy of the game. Classic remains an option. It has been captured on real
   hardware, all seven pages in both looks, and fixes for the scroll and
-  popup issues found in that test have had a bounded hardware pass. It is
-  not in the current release.
+  popup issues found in that test have had a bounded hardware pass.
 - **A clean missing game screen.** Missing and multiple game images now
   get a plain screen naming the folder to fix, tested on real hardware in
   a development build. A single wrong build is not covered yet.
 - **Rumble.** A test build exists, but it has not passed the hardware and
-  hands on tests it needs. It is not promised for the next release.
+  hands on tests it needs. It is not in v0.6.0.
 - **Encore Studio, planned.** A separate PC tool is being designed to stage
   mods, convert your own sound files for custom tracks and mixes, and help
   with custom graffiti when Encore supports it. It is not available yet,
@@ -181,20 +186,23 @@ Still being worked on or waiting on a clean hardware test:
   <img src="docs/images/encore-overlay-graffiti-music.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Music page in a development build, over gameplay, with the frame rate counter off">
 </p>
 
-*Real hardware captures from a development build, not the current
-release. Display, Graphics, Controller and Music in the Graffiti look,
+*Real hardware captures from a development build, not the exact v0.6.0
+download. Display, Graphics, Controller and Music in the Graffiti look,
 over gameplay in the stretched picture, frame rate counter off. This
 is not a performance claim.*
 
-- **Performance.** Profiling is ongoing, and a fresh profile guided build
-  is planned only after the release scope is frozen and measured against
-  an unprofiled twin. There is no 60 frames a second claim here, and no
-  performance number will be added without a verified stock clock
-  measurement.
+- **Performance.** Profiling is ongoing. There is no 60 frames a second
+  claim here, and no performance number for v0.6.0 will be added without
+  a verified stock clock measurement of the exact build.
 
 Known issues being carried openly: the minimap can go stale or rotate
 wrongly, and the rank column can appear late after a mission. Later areas
 are still lightly tested.
+
+NOT TESTED hands on in this pre-release: enemy lock, HUD damage, low
+health and healing, true widescreen dialogue, letterbox cutscenes, the
+trick name picture, split screen and versus, general feel, sleep and
+wake, and docked play.
 
 
 ## Install
@@ -202,7 +210,7 @@ are still lightly tested.
 You need a Switch running Atmosphère with title takeover, and the
 standalone US *Jet Set Radio Future* disc.
 
-1. Download `jsrf-encore-<version>-switch.zip` from the
+1. Download `jsrf-encore-v<version>.zip` from the
    [latest release](https://github.com/Eladerino/jsrf-encore-nx/releases/latest).
 2. Extract it at the root of the SD card. It makes the folder
    `sdmc:/switch/jsrf-encore/` with `jsrf-encore.nro`, `options.txt`,
@@ -323,7 +331,7 @@ you own.
 | iPhone and iPad, iOS 15 or later (iPhone XS or newer recommended) | [JSRF-Unleashed-iOS.ipa](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-iOS.ipa) — less tested on iPads |
 | Windows 10 or 11, 64-bit | [JSRF-Unleashed-windows-x86_64.zip](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-windows-x86_64.zip) — tested under Wine |
 | Android 10 or later, 64-bit, Snapdragon 8 Gen 1 or newer | [JSRF-Unleashed-android-arm64.apk](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases/latest/download/JSRF-Unleashed-android-arm64.apk) — tested in the Android emulator |
-| Nintendo Switch, Atmosphère (this fork) | [Latest Switch release](https://github.com/Eladerino/jsrf-encore-nx/releases/latest) — download the `jsrf-encore-<version>-switch.zip` file on that page (`jsrf-unleashed-` up to v0.5.7): the `.nro`, the settings file and an empty `game/` folder; see [Install](#install) above |
+| Nintendo Switch, Atmosphère (this fork) | [Latest Switch release](https://github.com/Eladerino/jsrf-encore-nx/releases/latest) — download the `jsrf-encore-v<version>.zip` file on that page (`jsrf-unleashed-` up to v0.5.7): the `.nro`, the settings file and an empty `game/` folder; see [Install](#install) above |
 
 Every version is on the [Releases](https://github.com/JuMatt/JetSetRadioFuture-Unleashed/releases) page; what changed is in the [changelog](CHANGELOG.md).
 
@@ -745,6 +753,8 @@ empty tables in their place.
   Sedgwick Ave Display and Inter (both OFL), with sources in
   [`docs/branding/`](docs/branding/README.md). The title lettering in the upstream banner (`docs/images/banner.png`) is
   [Nise JSRF](https://www.dafont.com/nisejsrf.font), a free font by Yoyo.
+- **Claude**, an AI coding collaborator on this port, including the Deck
+  HUD work and the Side B cassette icon and banner.
 - **Rossybergg**, whose [ReJet](https://github.com/Rossybergg/ReJet)
   menu and HUD presentation, including Velocity, set the bar here.
   Earlier HUD exploration in this project was heavily inspired by that
@@ -758,7 +768,7 @@ Licences and full attributions for third-party code are in [NOTICE](NOTICE).
 
 ## License
 
-JSRF Encore is a detached fork. The program as a whole is distributed
+JSRF Encore is a fork. The program as a whole is distributed
 under the GNU General Public License, version 3 only (GPL-3.0-only;
 [LICENSE](LICENSE)). Individual parts keep their own licences. Code that
 came from JSRF Unleashed and xboxrecomp was
@@ -784,4 +794,5 @@ a concern, please open an issue.
 
 ## AI assistance
 
-This project is developed with help from AI coding tools. All code is reviewed and tested by the maintainer before it is committed.
+This project is developed with help from AI coding tools. Testing limits
+for a release are named on this page and in its release notes.
