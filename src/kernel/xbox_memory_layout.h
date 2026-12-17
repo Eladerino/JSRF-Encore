@@ -53,6 +53,27 @@ extern "C" {
  * mirror stride derive from this, not from the compile-time constant. */
 extern size_t g_xbox_total_ram;
 
+/* The lowest address a guest object can be at. Nothing is mapped in the
+ * first 64 KB, so a pointer below it, read from the title's data, is a null
+ * or a small number, not an object. */
+#define XBOX_GUEST_LOW          0x00010000u
+
+/* The guest's RAM, as the address just past it. */
+static inline uint32_t xbox_guest_ram(void)
+{
+    return (uint32_t)g_xbox_total_ram;
+}
+
+/* Whether the guest's bytes from va to va + bytes are all in its RAM, above
+ * XBOX_GUEST_LOW: whether a pointer read from the title's data can be
+ * followed that far. Hand-written code checks this before it reads a game
+ * object, so a stale or corrupt pointer is passed over, not faulted on. */
+static inline int xbox_guest_span(uint32_t va, uint32_t bytes)
+{
+    uint32_t ram = xbox_guest_ram();
+    return va >= XBOX_GUEST_LOW && va <= ram && bytes <= ram - va;
+}
+
 /* How much guest address space to map, when that must exceed RAM.
  *
  * These are not the same quantity and conflating them is a bug. RAM is what
@@ -197,6 +218,15 @@ uint32_t xbox_ContiguousBlockSerial(uint32_t xbox_va);
 /* Wake the NV2A acknowledgement thread now (D3D KickOff). */
 void xbox_nv2a_kick(void);
 void xbox_nv2a_hurry(int on);
+/* 1: KickOff hands the pushbuffer over without waiting, and D3D's fence
+ * waits sleep (RECOMP_NV2A_ASYNC; see xbox_memory_layout.c). */
+int xbox_nv2a_async(void);
+/* Wait, asleep and without the guest lock, until the fence at sem has
+ * reached t (now: the last one handed out), or the GPU side has written no
+ * fence for a while. */
+void xbox_nv2a_fence_wait(const uint32_t *sem, uint32_t now, uint32_t t);
+/* A word the title reads the GPU's progress from was just written. */
+void xbox_nv2a_fence_written(void);
 /* Completes a pending vblank acknowledgement now; for the renderer's frame
  * pacing, which sleeps on the thread that normally does it. */
 void xbox_nv2a_vblank_service(void);

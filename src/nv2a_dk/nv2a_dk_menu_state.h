@@ -73,11 +73,15 @@ void dk_menu_custom_stage_step(const DkRow *r, int d);
 int  dk_menu_district_stage(const DkRow *r);
 void dk_menu_district_stage_step(const DkRow *r, int d);
 unsigned dk_menu_nowplaying_poll(char *artist, size_t an, char *title, size_t tn);
+unsigned dk_menu_area_poll(char *name, size_t n);
 int  dk_menu_modal_action(void);
 const char *dk_menu_modal_title(void);
 const char *dk_menu_modal_body(void);
 void dk_menu_modal_confirm(void);
 void dk_menu_modal_cancel(void);
+/* The menu look the Display page's MENU LOOK row picks: 0 CLASSIC,
+ * 1 GRAFFITI. Cheap (one getenv), sampled once a frame. */
+int  dk_menu_look(void);
 
 /* The ImGui front-end's one frame: consume the latched pad bitmask
  * (DK_MENU_* bits, nv2a_dk_menu.h), build the menu and record it

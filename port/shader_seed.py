@@ -10,6 +10,9 @@ first start, so the files of the parts of the game seen first go first.
 
     python3 port/shader_seed.py -o port/shader_seed.dat run1.dat run2.dat ...
     python3 port/shader_seed.py --info some-states.dat
+
+The records are the game's own shader programs, so a seed is for your own
+builds only: the repository carries none and .gitignore keeps it out.
 """
 import argparse
 import struct

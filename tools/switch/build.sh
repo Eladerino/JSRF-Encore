@@ -288,7 +288,9 @@ write_default_options() {
         "# Each step costs GPU time." \
         "scale=1" \
         "" \
-        "# GLES only: texture sharpness at an angle (anisotropic filtering), 1 to 16." \
+        "# Texture sharpness at an angle (anisotropic filtering), 1 to 16." \
+        "# Both renderers read it; on Deko3D the Graphics page's choice," \
+        "# once made, stands over this line." \
         "aniso=4" \
         "" \
         "# Post-processing, the Graphics page's CRT FILTER and" \
@@ -296,11 +298,21 @@ write_default_options() {
         "RECOMP_DK_POST_CRT=0" \
         "RECOMP_DK_POST_VIGNETTE=0" \
         "" \
+        "# Smooth cut-out edges: 1 removes the dark outline leaves and" \
+        "# fences get above scale=1, at a little memory. The Graphics" \
+        "# page's SMOOTH CUT-OUT EDGES row. Read at start." \
+        "RECOMP_DK_DXT_FIX=0" \
+        "# HUD style (experimental), the Graphics page's HUD STYLE row:" \
+        "# 0 = CLASSIC, the game's own; 1 = REFINED; 2 = REMADE." \
+        "RECOMP_DK_HUD=0" \
+        "" \
         "# Frame rate cap: 60 as on the Xbox. 0 removes the cap (testing only)." \
         "fps=60" \
         "" \
         "# Wait for the display's refresh before showing each frame." \
-        "# This setting applies to the GLES build; Deko3D presents directly." \
+        "# 1 = wait (no tearing), 0 = show each frame at once (can tear)." \
+        "# Both renderers read it when the swapchain is built, so a" \
+        "# change applies from the next start (the Display page's VSYNC row)." \
         "RECOMP_VSYNC=0" \
         "" \
         "# Camera walls: 1 keeps the follow camera's view out of walls" \
@@ -319,7 +331,7 @@ write_default_options() {
         "" \
         "mute=0" \
         "" \
-        "# ---- performance testing (leave at 0 for normal play)" \
+        "# ---- performance and testing (leave as shipped for normal play)" \
         "" \
         "# GLES only: keep compiled shaders between runs. Deko3D maintains its own pack." \
         "shader_cache=1" \
@@ -348,6 +360,12 @@ write_default_options() {
         "# clock_gpu=384 clock_mem=1331." \
         "clock_watch=0" \
         "" \
+        "# 1 = in handheld mode, raise any clock that reads below stock" \
+        "# back to stock (fixes a boot that drew GPU 307 MHz). It never" \
+        "# lowers a clock, so sys-clk overclocks are left alone, and it" \
+        "# does nothing docked. 0 = never touch the clocks." \
+        "clock_floor=1" \
+        "" \
         "# Log time spent busy-waiting (spinning)." \
         "JSRF_SPIN_LOG=0" \
         "" \
@@ -355,12 +373,14 @@ write_default_options() {
         "# for it to finish the last batch. 0 = the old, slower hand-off." \
         "fast_gpu=1" \
         "" \
-        "# In widescreen, draw full-screen effects (the boost smear and its" \
+        "# GLES only (the Deko3D build ignores it): in widescreen, draw" \
+        "# full-screen effects (the boost smear and its" \
         "# like) across the whole frame instead of squeezing them into a" \
         "# 4:3 box." \
         "RECOMP_WIDE_FX_FULL=1" \
         "" \
-        "# Check the vertex and texture caches' contents with the CPU's" \
+        "# GLES only (the Deko3D build ignores it): check the vertex and" \
+        "# texture caches' contents with the CPU's" \
         "# CRC instructions (fast). 0 = the older software hash." \
         "RECOMP_GL_CRC32HASH=1" \
         "" \

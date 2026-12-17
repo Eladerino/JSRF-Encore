@@ -30,10 +30,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include "kernel.h"   /* XBOX_CONTIG_BASE / XBOX_CONTIG_SIZE */
+#include "xbox_memory_layout.h"   /* xbox_guest_ram */
 /* The swizzle decoder the D3D8 layer already uses -- one implementation of
  * Morton order, not a second one that can disagree with it. */
 #include "../d3d/d3d8_swizzle.h"
 #include "nv2a_gl.h"
+
+/* Wakes a title asleep in D3D's fence wait (xbox_memory_layout.c). */
+void xbox_nv2a_fence_written(void);
 
 extern ptrdiff_t xbox_GetMemoryOffset(void);
 extern void xbox_FramebufferWindowSet(uint32_t fb_va, uint32_t pitch);
@@ -1441,11 +1445,11 @@ void nv2a_pb_exec_frozen_dump(void)
     uint32_t sem_val = (sem_va >= 0x1000u && sem_va + 4 <= 0xFFFFFFFCu)
                      ? *(volatile uint32_t *)(m + sem_va) : 0;
     int eager = 0;
-    if (dev >= 0x1000u && dev < (64u << 20)) {
+    if (dev >= 0x1000u && dev < xbox_guest_ram()) {
         newest = *(volatile uint32_t *)(m + dev + 0x30u);
         poll_va = *(volatile uint32_t *)(m + dev + 0x34u);
-        if (poll_va >= 0x1000u && (poll_va < (64u << 20)
-            || (poll_va >= 0x80000000u && poll_va < 0x80000000u + (64u << 20))))
+        if (poll_va >= 0x1000u && (poll_va < xbox_guest_ram()
+            || (poll_va >= XBOX_CONTIG_BASE && poll_va < XBOX_CONTIG_BASE + XBOX_CONTIG_SIZE)))
             poll_val = *(volatile uint32_t *)(m + poll_va);
     }
     xbox_nv2a_copy_state(&copy, &eager);
@@ -1577,8 +1581,13 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                     fprintf(stderr, "  [SEM] semaphore DMA handle 0x%08X -> physical base 0x%08X%s\n",
                             s_sem_handle, s_sem_base, ok ? "" : " (RAMHT lookup failed, assuming 0)"); fflush(stderr); }
                 va = dma_resolve(s_sem_base + s_sem_offset);
-                if (va >= 0x1000u && va + 4 <= 0xFFFFFFFCu)
-                    *(volatile uint32_t *)((uint8_t *)xbox_GetMemoryOffset() + va) = param;
+                if (va >= 0x1000u && va + 4 <= 0xFFFFFFFCu) {
+                    /* Released: what the draws before it read is read by now,
+                     * and a title asleep on it is woken (xbox_nv2a_fence_wait). */
+                    __atomic_store_n((uint32_t *)((uint8_t *)xbox_GetMemoryOffset() + va), param,
+                                     __ATOMIC_RELEASE);
+                    xbox_nv2a_fence_written();
+                }
                 /* JSRF_FENCE_LOG (port/recomp_manual.c) reads these. */
                 { extern uint32_t g_pb_cmd_va;
                   g_pb_fence_word = va; g_pb_fence_val = param; g_pb_fence_at = g_pb_cmd_va;
@@ -1899,7 +1908,7 @@ static void peek_addresses(void)
         uint32_t va = (uint32_t)strtoul(tok, NULL, 0);
         uint32_t v;
         float f;
-        if (va < 0x1000u || va >= 0x04000000u)
+        if (va < 0x1000u || (uint64_t)va + 4 > xbox_guest_ram())
             continue;
         v = *(const uint32_t *)(mem + va);
         memcpy(&f, &v, 4);
@@ -1934,7 +1943,7 @@ static void peek_chain(void)
             cur = off;
             fprintf(stderr, "  [CHAIN] start 0x%08X\n", cur);
         } else {
-            if (cur < 0x1000u || cur + 4 >= 0x04000000u) {
+            if (cur < 0x1000u || (uint64_t)cur + 4 > xbox_guest_ram()) {
                 fprintf(stderr, "  [CHAIN] step %d: 0x%08X is not a guest"
                                 " pointer -- chain ends\n", step, cur);
                 return;
@@ -1945,7 +1954,7 @@ static void peek_chain(void)
         }
         step++;
     }
-    if (cur >= 0x1000u && cur + 4 < 0x04000000u)
+    if (cur >= 0x1000u && (uint64_t)cur + 4 <= xbox_guest_ram())
         fprintf(stderr, "  [CHAIN] final value at 0x%08X = 0x%08X\n",
                 cur, *(const uint32_t *)(mem + cur));
     fflush(stderr);

@@ -42,15 +42,28 @@ so expect bugs in later areas. Open issues and the testing setup are in the
 - **In-game menu.** Hold or tap Minus (or press L+R and Minus together) for
   seven pages: Display, Graphics, Controller, Cheats, Music, Developer and
   Info, with help text for the selected row. Choices are saved and survive
-  restarts unless a row says it lasts one session.
+  restarts unless a row says it lasts one session. Display also sets the
+  menu's own look: CLASSIC, or GRAFFITI, drawn in the Remade HUD's design,
+  with a JUMP strip on long pages whose sections ZL and ZR step between
+  (`RECOMP_MENU_LOOK=classic|graffiti` in `options.txt`).
 - **Picture.** In the current release, widescreen stretch (on by default) or
   the original 4:3. True widescreen is in development and is not in v0.5.7.
   Internal resolution from 1x to 4x, anisotropic filtering,
   a frame rate counter, and optional CRT, vignette, anti-aliasing and
-  sharpening filters, all off by default.
+  sharpening filters, all off by default. Smooth Cut-out Edges (off by
+  default) removes the dark outline leaves and fences can get above 1x.
+  Show Area Names puts a short banner up naming each area as you start
+  skating in it (on by default; off is the game as it shipped). HUD STYLE
+  (experimental) picks Classic (the game's own, the default), Refined (its
+  health bar, cans and speed meter redrawn clean in the same places) or
+  Remade (a new layout). Both redrawn styles are drawn by the port, not
+  taken from the game, and only replace a piece once your options say where
+  your copy of the game draws it; nothing learned from the game ships with
+  the port.
 - **Camera.** The right-stick camera eases back when you let go, with an
   option to hold its view, an option to keep the follow camera out of walls,
-  and the Xbox's graffiti camera cuts on by default.
+  and the Xbox's graffiti camera cuts on by default. Controller also has a
+  Rumble switch (on by default, as on the Xbox).
 - **Music.** Play any track or whole DJ mix, set a soundtrack for each
   free-skate area, and add your own `.ADX` files in the `custom_tracks`
   folder. A NOW PLAYING banner names each new song.
