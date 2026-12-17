@@ -49,7 +49,9 @@ final class TouchPadView extends View {
     private static final String[] LABEL = { "A", "B", "X", "Y", "R", "L", "●", "○" };
     /* Where each goes among the analog buttons: A B X Y Black White LT RT. */
     private static final int[] ANALOG = { 0, 1, 2, 3, 7, 6, 4, 5 };
-    private static final int STICK = -1, P_BACK = 100, P_START = 101, P_GEAR = 102;
+    private static final int STICK = -1, LOOK = -2, RSTICK = -3, P_BACK = 100, P_START = 101, P_GEAR = 102;
+    /* TOUCH CAMERA: what the right half does when the camera is on the right stick. */
+    static final int CAM_SWIPE = 0, CAM_STICK = 1, CAM_OFF = 2;
     private static final String GEAR = "⚙︎";
     private static final int MAXP = 12;
 
@@ -78,6 +80,15 @@ final class TouchPadView extends View {
     private final int[] mPillSeq = new int[2];
     private boolean mGearDown;
 
+    /* The right half: a look finger (Swipe) or a floating right stick (Stick). */
+    private final TouchLook mLook = new TouchLook();
+    private final TouchStick mRight = new TouchStick();
+    private int mLookPtr = -1;
+    private float mRightAtX, mRightAtY;
+    private boolean mCamOn;
+    private int mCamMode = CAM_SWIPE, mLookSpeed = TouchLook.DEFAULT_SPEED;
+    private boolean mInvX, mInvY;
+
     TouchPadView(Context c, Listener l) {
         super(c);
         mListener = l;
@@ -96,10 +107,30 @@ final class TouchPadView extends View {
         reset();
     }
 
+    /** The touch camera: whether the camera is on the right stick, what the
+     *  right half does (CAM_SWIPE, CAM_STICK or CAM_OFF), the look speed step
+     *  1..5 and the invert switches. */
+    void setCamera(boolean on, int mode, int speed, boolean invX, boolean invY) {
+        mCamOn = on;
+        mCamMode = mode;
+        mLookSpeed = speed;
+        mInvX = invX;
+        mInvY = invY;
+        reset();
+    }
+
+    private boolean camHere() {
+        return mCamOn && mCamMode != CAM_OFF;
+    }
+
     /** Nothing held (the app is going away, a dialog is coming up). */
     void reset() {
         for (int i = 0; i < MAXP; i++) mPtr[i] = -1;
         mStickPtr = -1;
+        mLookPtr = -1;
+        mLook.up(0);
+        mRight.up();
+        JsrfActivity.nativeTouchRstick(0, 0, false);
         mPills = 0;
         mGearDown = false;
         publish();
@@ -216,6 +247,13 @@ final class TouchPadView extends View {
             }
             circle(c, sx, sy, mReach, 0.08f, on ? 0.45f : 0.3f);
             circle(c, kx, ky, mReach * 0.42f, on ? 0.45f : 0.25f, 0.6f);
+            if (mRight.held()) {
+                /* The right stick shows only while a thumb is on it. */
+                float rx = mRight.x() * mReach, ry = mRight.y() * mReach;
+                float ox = mRightAtX - rx, oy = mRightAtY - ry;
+                circle(c, ox, oy, mReach, 0.08f, 0.45f);
+                circle(c, mRightAtX, mRightAtY, mReach * 0.42f, 0.45f, 0.6f);
+            }
             drawPill(c, mBack, "BACK", 13, (mPills & KB_BACK) != 0);
             drawPill(c, mStart, "START", 13, (mPills & KB_START) != 0);
         }
@@ -325,6 +363,19 @@ final class TouchPadView extends View {
             mCentreY = Math.min(y, getHeight() - mReach * 0.6f);
             mAtX = x;
             mAtY = y;
+        } else if (mLookPtr < 0 && camHere() && x >= getWidth() * 0.5f) {
+            /* The camera: a drag turns it, a double tap puts it behind. */
+            mLookPtr = id;
+            if (mCamMode == CAM_STICK) {
+                on = RSTICK;
+                mRight.down(x, y, x, y, mReach, true, getWidth(), getHeight());
+                mRightAtX = x;
+                mRightAtY = y;
+            } else {
+                on = LOOK;
+                mLook.setup(mLookSpeed, mInvX, mInvY, getWidth(), getHeight(), 12 * dp);
+                if (mLook.down(x, y, SystemClock.uptimeMillis())) JsrfActivity.nativeTouchLook(0f, 0f, true);
+            }
         } else {
             return false;
         }
@@ -339,6 +390,13 @@ final class TouchPadView extends View {
         if (mOn[i] == STICK) {
             mAtX = x;
             mAtY = y;
+        } else if (mOn[i] == LOOK) {
+            float[] d = mLook.move(x, y);
+            if (d[0] != 0f || d[1] != 0f) JsrfActivity.nativeTouchLook(d[0], d[1], false);
+        } else if (mOn[i] == RSTICK) {
+            mRight.move(x, y);
+            mRightAtX = x;
+            mRightAtY = y;
         } else if (mOn[i] >= 0 && mOn[i] < COUNT) {
             int k = buttonAt(x, y);
             if (k >= 0) mOn[i] = k;                 /* slid onto another button */
@@ -351,6 +409,15 @@ final class TouchPadView extends View {
         switch (mOn[i]) {
         case STICK:
             mStickPtr = -1;
+            break;
+        case LOOK:
+            mLook.up(SystemClock.uptimeMillis());
+            mLookPtr = -1;
+            break;
+        case RSTICK:
+            mRight.up();
+            mLookPtr = -1;
+            JsrfActivity.nativeTouchRstick(0, 0, false);
             break;
         case P_START:
             pillUp(KB_START, 1);
@@ -414,6 +481,9 @@ final class TouchPadView extends View {
             if (dy > 0.6f) dpad |= KB_DOWN;
         }
         JsrfActivity.nativeTouch(mPills | dpad, analog, sx, sy, stick, mControls);
+        if (mRight.held())
+            JsrfActivity.nativeTouchRstick(Math.round(mRight.gameX() * 32767),
+                    Math.round(-mRight.gameY() * 32767), true);   /* the pad's y is up */
         invalidate();
     }
 }

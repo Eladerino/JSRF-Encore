@@ -31,6 +31,10 @@ public class JsrfActivity extends SDLActivity
     static native void nativeSetWidescreen(boolean on);
     static native boolean nativeRstickCamera();
     static native void nativeSetRstickCamera(boolean on);
+    /* The touch camera (TouchPadView): a drag's turn in radians, or a recentre;
+     * and the floating right stick, -32767..32767 each way, y up. */
+    static native void nativeTouchLook(float dyaw, float dpitch, boolean recentre);
+    static native void nativeTouchRstick(int x, int y, boolean on);
     static native String nativeVersion();
     static native void nativeLog(String line);
 
@@ -63,6 +67,7 @@ public class JsrfActivity extends SDLActivity
         mInput = (InputManager) getSystemService(INPUT_SERVICE);
         if (mInput != null) mInput.registerInputDeviceListener(this, null);
         updateControls();
+        updateCamera();
     }
 
     @Override
@@ -125,6 +130,18 @@ public class JsrfActivity extends SDLActivity
         return a[0] >= 2 || a[1] >= 2;
     }
 
+    private static final String[] TOUCH_CAM = { "swipe", "stick", "off" };
+
+    /** The touch camera's settings, out to the pad. */
+    private void updateCamera() {
+        if (mPad == null) return;
+        mPad.setCamera(nativeRstickCamera(),
+                Settings.get(this, "touchcam", TouchPadView.CAM_SWIPE),
+                Settings.get(this, "lookspeed", TouchLook.DEFAULT_SPEED),
+                Settings.get(this, "lookinvx", 0) != 0,
+                Settings.get(this, "lookinvy", 0) != 0);
+    }
+
     private boolean touchPref() {
         return Settings.get(this, "touch", 1) != 0;
     }
@@ -170,11 +187,19 @@ public class JsrfActivity extends SDLActivity
         final boolean touch = touchPref();
         final boolean rcam = nativeRstickCamera();
         final int scale = Settings.get(this, "scale", 2);
+        final int cam = Math.max(0, Math.min(2, Settings.get(this, "touchcam", TouchPadView.CAM_SWIPE)));
+        final int speed = Settings.get(this, "lookspeed", TouchLook.DEFAULT_SPEED);
+        final boolean invx = Settings.get(this, "lookinvx", 0) != 0;
+        final boolean invy = Settings.get(this, "lookinvy", 0) != 0;
         String[] items = {
             "Widescreen: " + (wide ? "on" : "off"),
             "On-screen controls: " + (touch ? "shown" : "hidden"),
             "Resolution: " + scale + "x",
             "Camera on the right stick: " + (rcam ? "on" : "off"),
+            "Touch camera: " + TOUCH_CAM[cam] + (rcam ? "" : " (with the camera on the right stick)"),
+            "Look speed: " + speed,
+            "Invert look left and right: " + (invx ? "on" : "off"),
+            "Invert look up and down: " + (invy ? "on" : "off"),
             "Controls",
         };
         mPad.reset();
@@ -193,6 +218,23 @@ public class JsrfActivity extends SDLActivity
                     break;
                 case 3:
                     nativeSetRstickCamera(!rcam);
+                    updateCamera();
+                    break;
+                case 4:
+                    Settings.set(this, "touchcam", (cam + 1) % 3);
+                    updateCamera();
+                    break;
+                case 5:
+                    Settings.set(this, "lookspeed", speed % TouchLook.SPEED.length + 1);
+                    updateCamera();
+                    break;
+                case 6:
+                    Settings.set(this, "lookinvx", invx ? 0 : 1);
+                    updateCamera();
+                    break;
+                case 7:
+                    Settings.set(this, "lookinvy", invy ? 0 : 1);
+                    updateCamera();
                     break;
                 default:
                     showControls();
@@ -227,7 +269,12 @@ public class JsrfActivity extends SDLActivity
                 + "Start and Back are at the top.\n\n"
                 + "With the camera on the right stick (the settings), a controller's right stick "
                 + "turns the camera around you and it eases back behind you when let go; "
-                + "L trigger puts it straight behind at once.\n\n"
+                + "L trigger puts it straight behind at once.\n\n
+                + "On screen, with the camera on the right stick, the right half turns it too "
+                + "(Touch camera in the settings): Swipe drags the view round, and a double tap "
+                + "puts it straight behind; Stick gives a right stick where your thumb lands; "
+                + "Off leaves the right half to the buttons. Look speed and the invert switches "
+                + "are in the settings as well.\n\n"
                 + "A keyboard: WASD (by position) moves, arrows the camera, Space jump, E spray, "
                 + "Enter Start, Esc Back.\n\n"
                 + "A new resolution is used the next time the game starts.")
