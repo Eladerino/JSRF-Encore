@@ -4,8 +4,13 @@ JSRF Encore — licence and third-party attribution
 JSRF Encore is a detached fork of JSRF Unleashed (JuMatt), which is built on
 xboxrecomp (sp00nz). Since 2026-12-16 the program as a whole is distributed
 under the GNU General Public License, version 3 (see LICENSE). Changes made
-in JSRF Encore from that date are GPL-3.0, copyright Eladerino and
+in JSRF Encore from that date are GPL-3.0, copyright the JSRF Encore
 contributors.
+
+Encore changes made before 2026-12-16 are not covered by the sentence
+above. Their licence wording still needs to be settled explicitly before
+this notice is final, including earlier own work and earlier contributor
+work; nothing here should be read as settling it.
 
 Code that came from xboxrecomp and JSRF Unleashed was published under the
 MIT License and keeps that notice: the MIT text with sp00nz's copyright is in
@@ -149,7 +154,9 @@ Dear ImGui — in-game menu library
   LICENSES/imgui-MIT.txt), vendored unmodified. The menu drawn with
   it (src/menu) is adapted from the in-game menu of JSRF-PC
   (https://github.com/spriteice/JSRF-PC), a fork of the same upstream
-  project, under its MIT terms (see LICENSES/MIT-xboxrecomp.txt).
+  project. The licence terms of that adaptation have not been verified,
+  so no MIT claim is made for it here; this still needs to be settled
+  before this notice is final.
 
 
 MIT — deko3d renderer basis (skeammer/jsrf-nx)
@@ -220,8 +227,9 @@ Design credit -- ReJet, by Rossybergg
 
   https://github.com/Rossybergg/ReJet
 
-  The new HUD is heavily inspired by ReJet's Velocity HUD, and its
-  presentation work inspired the direction of this port. Encore's HUD
+  The Remade HUD and the Refined style are heavily inspired by ReJet's
+  Velocity HUD, and its presentation work inspired the direction of
+  this port. Encore's HUD
   is drawn from scratch in this project's own code, with its own
   lettering. No ReJet code, art, fonts or sprites are included here.
   The design credit is Rossybergg's regardless.
