@@ -710,7 +710,7 @@ static const DkRow k_display_rows[] = {
     { "SHOW FRAME TIME (MS)", R_CHECK, "Add the longest gap between two frames, in milliseconds, under the frame rate counter's number: a stutter shows here even while the rate reads high. It appears only while SHOW FRAME RATE is on, and the row is dimmed until then. Applies at once and is kept in options.txt.", 0, fps_shown, fpsms_get, fpsms_set, NULL, 0, NULL, NULL, NULL, NULL, 0 },
     { "SHOW DRAWS (DRW/F)", R_CHECK, "Add the draws in each frame, averaged over the counter's half second, under the frame rate counter's number: the heavier a scene is to draw, the higher it reads. It appears only while SHOW FRAME RATE is on, and the row is dimmed until then. Applies at once and is kept in options.txt.", 0, fps_shown, fpsdrw_get, fpsdrw_set, NULL, 0, NULL, NULL, NULL, NULL, 0 },
     SECTION("MENU"),
-    CHOICE("MENU LOOK", "How this menu looks. CLASSIC is the menu as it has always been; GRAFFITI draws it in the Remade HUD's style, sprays the selected row on like paint, drips and all, and lets ZL and ZR step between a page's sections. Only the look changes, never a setting. Applies at once and is kept in options.txt.", look_get, look_set, k_look_choices),
+    CHOICE("MENU LOOK", "How this menu looks. CLASSIC is the menu as it has always been; GRAFFITI draws it in Encore's sprayed style, sprays the selected row on like paint, drips and all, and lets ZL and ZR step between a page's sections. Only the look changes, never a setting. Applies at once and is kept in options.txt.", look_get, look_set, k_look_choices),
 };
 
 /* Graphics */
