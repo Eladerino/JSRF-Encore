@@ -363,7 +363,12 @@ if(JSRF_PGO_GENERATE OR JSRF_PGO_USE)
         # threads with -fprofile-update=single counters, so harvested
         # counts tear slightly and are not flow-consistent; let GCC
         # repair them instead of rejecting the profile outright.
-        set(_jsrf_pgo_flag "-fprofile-use;-fprofile-correction")
+        # A coverage/checksum mismatch means this profile is not this
+        # source: hard error, never a warning to scroll past. Missing
+        # profiles are named explicitly; the build-log gate (missing 0,
+        # mismatch 0) stays the bar, so a TU with no counters at all is
+        # a recorded finding, not a silent pass.
+        set(_jsrf_pgo_flag "-fprofile-use;-fprofile-correction;-Wmissing-profile;-Werror=coverage-mismatch")
     endif()
     foreach(_src IN LISTS JSRF_GEN_SOURCES)
         set_property(SOURCE "${_src}" APPEND PROPERTY

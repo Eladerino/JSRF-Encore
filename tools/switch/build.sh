@@ -27,9 +27,14 @@
 #                      source change outside the generated code; regenerating
 #                      touches every generated file and recompiles them all)
 #   JSRF_ICON=path     a 256x256 baseline JPEG to embed as the .nro's
-#                      icon in the homebrew menu. Kept outside the repo
-#                      on purpose: the icon ships inside the .nro, so
-#                      releases use devkitPro's default icon.
+#                      icon in the homebrew menu. Unset uses the current
+#                      port/switch/icon.jpg.
+#   SKIP_VENV=1        do not create .venv or install capstone. Automatic
+#                      when SKIP_RECOMP=1 reuses an existing generated
+#                      set, which needs neither.
+#   PGO=off|gen|use    profile-guided build switch (default off).
+#                      PGO=use also needs PGO_PROFILE_DIR, a harvested
+#                      profile verified against its manifest.json.
 #   JSRF_VERSION=...   the version string compiled into the .nro (shown
 #                      in game and answered by --version). Unset means
 #                      the release tag this tree is at (git describe).
@@ -45,8 +50,10 @@
 #              WORK_DIR): the .nro, a fresh options.txt at the release
 #              defaults, READ-ME-FIRST.txt, an empty game/ folder and the
 #              license texts (LICENSE, NOTICE, LICENSES/) under
-#              switch/jsrf-encore/, for a GitHub release. Build with
-#              the release tag checked out.
+#              switch/jsrf-encore/, for a GitHub release. Requires an
+#              explicit JSRF_VERSION and JSRF_FREEZE_SHA, HEAD exactly
+#              there, a clean tree, the pinned generated set and a
+#              fresh WORK_DIR; see the release gate below.
 #   EXPORT_DIR  a folder the finished .nro is also copied to, for dragging
 #              onto the SD card (default under WSL: Switch Ports\JSRF\jsrf-unleashed-switch
 #              in your Windows profile; "none" turns it off). Only the .nro
@@ -131,17 +138,58 @@ fi
 [ -f "$FORK_DIR/port/CMakeLists.txt" ] || die "$FORK_DIR does not look like the fork (no port/CMakeLists.txt)"
 say "fork: $FORK_DIR"
 
+# ---------------------------------------------------------------- release gate
+# RELEASE=1 builds the frozen tree and nothing else. Checked here, before
+# the venv, game copy or any generated-code step can touch the tree:
+# an explicit version (never git describe, never a stale CMake cache),
+# an explicit freeze commit, HEAD exactly there, and a clean tree
+# (tracked and untracked; the ignored generated set is pinned by its
+# freeze-tuple manifest hash, which git cannot see). The generated set
+# is reused as pinned, never regenerated or re-passed on a release build.
+if [ "${RELEASE:-0}" = "1" ]; then
+    [ -n "${JSRF_VERSION:-}" ] || die "RELEASE=1 needs an explicit JSRF_VERSION"
+    case "$JSRF_VERSION" in
+        [0-9]*.[0-9]*.[0-9]*) ;;
+        *) die "JSRF_VERSION must start with a numeric core (got: $JSRF_VERSION)" ;;
+    esac
+    [ -n "${JSRF_FREEZE_SHA:-}" ] || die "RELEASE=1 needs JSRF_FREEZE_SHA"
+    _HEAD="$(git -C "$FORK_DIR" rev-parse HEAD)"
+    [ "$_HEAD" = "$JSRF_FREEZE_SHA" ] || \
+        die "RELEASE=1: HEAD $_HEAD is not the freeze $JSRF_FREEZE_SHA"
+    [ -z "$(git -C "$FORK_DIR" status --porcelain)" ] || \
+        die "RELEASE=1: the tree is dirty; a release builds the freeze exactly"
+    [ "${SKIP_RECOMP:-0}" = "1" ] || \
+        die "RELEASE=1 needs SKIP_RECOMP=1 (the pinned generated set, never a regen)"
+    [ "${JSRF_FP_LOCALS:-1}" = "0" ] || \
+        die "RELEASE=1 needs JSRF_FP_LOCALS=0 (the pinned set is not re-passed)"
+    [ ! -e "$WORK_DIR/build-switch/CMakeCache.txt" ] || \
+        die "RELEASE=1 needs a fresh WORK_DIR (no lingering CMake cache)"
+    [ -d "$FORK_DIR/port/recomp/gen" ] || \
+        die "RELEASE=1 needs the pinned port/recomp/gen set in place"
+    [ "${PGO:-off}" != "gen" ] || die "PGO=gen never ships: RELEASE=1 refused"
+    say "release gate: freeze $_HEAD, version $JSRF_VERSION, tree clean"
+fi
+
 # ---------------------------------------------------------------- game files
 GAME_FILES="$WORK_DIR/game_files"
 mkdir -p "$GAME_FILES"
 cd "$FORK_DIR"
-if [ ! -f .venv/bin/activate ]; then
-    say "python venv + capstone"
-    python3 -m venv .venv
+# Capstone is used only by the recompilation pipeline (tools/disasm,
+# tools/abi_analysis, tools/recomp), not by tools.xiso, the fp_locals
+# pass or the engine build. Reusing a pinned generated set therefore
+# needs no venv and no network install; SKIP_VENV=1 also skips it for
+# a machine whose python3 already has what a recompilation needs.
+if [ "${SKIP_VENV:-0}" = "1" ] || { [ "${SKIP_RECOMP:-0}" = "1" ] && [ -d port/recomp/gen ]; }; then
+    say "python venv skipped (no recompilation, or SKIP_VENV=1)"
+else
+    if [ ! -f .venv/bin/activate ]; then
+        say "python venv + capstone"
+        python3 -m venv .venv
+    fi
+    # shellcheck disable=SC1091
+    . .venv/bin/activate
+    pip install -q capstone
 fi
-# shellcheck disable=SC1091
-. .venv/bin/activate
-pip install -q capstone
 
 if [ -f "$INPUT" ]; then
     say "extracting default.xbe from image"
@@ -208,6 +256,32 @@ if [ "${SKIP_RECOMP:-0}" = "1" ] && [ "${JSRF_FP_LOCALS:-1}" != "0" ]; then
     echo "fp_locals: converted-mark count in gen: $(grep -h 'x87 stack in locals' port/recomp/gen/recomp_0*.c | wc -l)"
 fi
 
+# ---------------------------------------------------------------- PGO switch
+# One switch only: PGO=off (default) | gen | use. The two CMake booleans
+# it resolves to are the existing plumbing (generated TUs only,
+# -fprofile-update=single + -fprofile-correction, 60 s periodic dump);
+# setting them directly in the environment is refused so a build can
+# never carry a half-set pair. PGO=use requires PGO_PROFILE_DIR: a
+# harvested profile whose manifest.json (size+SHA-256 per .gcda, paths
+# starting build-switch/) is verified exact before anything is copied
+# object-adjacent into this build dir. PGO=gen is an instrumented
+# training binary and never a release.
+[ -z "${JSRF_PGO_GENERATE:-}" ] && [ -z "${JSRF_PGO_USE:-}" ] || \
+    die "set PGO=off|gen|use, not JSRF_PGO_GENERATE/JSRF_PGO_USE"
+PGO="${PGO:-off}"
+case "$PGO" in
+    off) _PGO_GEN=OFF; _PGO_USE=OFF ;;
+    gen) _PGO_GEN=ON;  _PGO_USE=OFF
+         [ "${RELEASE:-0}" != "1" ] || die "PGO=gen never ships: RELEASE=1 refused" ;;
+    use) _PGO_GEN=OFF; _PGO_USE=ON
+         [ -n "${PGO_PROFILE_DIR:-}" ] || die "PGO=use needs PGO_PROFILE_DIR"
+         [ -f "$PGO_PROFILE_DIR/manifest.json" ] || die "no manifest.json in $PGO_PROFILE_DIR" ;;
+    *)   die "PGO must be off, gen or use (got: $PGO)" ;;
+esac
+[ "$PGO" = "use" ] || [ -z "${PGO_PROFILE_DIR:-}" ] || \
+    die "PGO_PROFILE_DIR is only for PGO=use"
+say "PGO: $PGO"
+
 # ---------------------------------------------------------------- engine build
 say "building the Switch engine (-j$JOBS)"
 cmake -S port -B "$WORK_DIR/build-switch" \
@@ -217,10 +291,41 @@ cmake -S port -B "$WORK_DIR/build-switch" \
     -DJSRF_GEN_OPT="${JSRF_GEN_OPT:--O2}" \
     -DJSRF_GEN_OPT_O3_TUS="${JSRF_GEN_OPT_O3_TUS:-recomp_0000 recomp_0001 recomp_0002 recomp_0003 recomp_0004 recomp_0005 recomp_0006 recomp_0007 recomp_0009 recomp_dispatch recomp_stubs_unresolved recomp_tables_none}" \
     -DJSRF_GUEST_REGS="${JSRF_GUEST_REGS:-ON}" \
-    -DJSRF_PGO_GENERATE="${JSRF_PGO_GENERATE:-OFF}" \
-    -DJSRF_PGO_USE="${JSRF_PGO_USE:-OFF}" \
+    -DJSRF_PGO_GENERATE="$_PGO_GEN" \
+    -DJSRF_PGO_USE="$_PGO_USE" \
     ${JSRF_VERSION:+-DJSRF_VERSION="$JSRF_VERSION"} \
     ${JSRF_ICON:+-DJSRF_ICON="$JSRF_ICON"}
+if [ "$PGO" = "use" ]; then
+    # Verify the harvest manifest exact (set, sizes, hashes), then copy
+    # object-adjacent. Any missing/extra/changed .gcda stops the build:
+    # a partial or foreign profile prices nothing.
+    python3 - "$PGO_PROFILE_DIR" "$WORK_DIR" <<'PY'
+import hashlib, json, os, shutil, sys
+src, work = sys.argv[1], sys.argv[2]
+man = json.load(open(os.path.join(src, "manifest.json")))
+got = set()
+for d, _, fs in os.walk(src):
+    for f in fs:
+        if f.endswith(".gcda"):
+            got.add(os.path.relpath(os.path.join(d, f), src))
+if got != set(man):
+    sys.exit(f"profile set mismatch: missing={sorted(set(man)-got)} extra={sorted(got-set(man))}")
+for rel, m in sorted(man.items()):
+    assert rel.startswith("build-switch/"), rel
+    p = os.path.join(src, rel); data = open(p, "rb").read()
+    if len(data) != m["size"] or hashlib.sha256(data).hexdigest() != m["sha256"]:
+        sys.exit(f"profile hash mismatch: {rel}")
+    dst = os.path.join(work, rel); os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copyfile(p, dst)
+print(f"PGO profile: {len(man)} .gcda verified and placed")
+PY
+fi
+# Configure-only exit for the registered flag-diff (off/gen/use): the
+# build dir holds cache/flags/link lines; nothing compiles or packages.
+if [ "${CONFIGURE_ONLY:-0}" = "1" ]; then
+    say "configure only: $WORK_DIR/build-switch"
+    exit 0
+fi
 cmake --build "$WORK_DIR/build-switch" -j"$JOBS"
 
 NRO="$(find "$WORK_DIR/build-switch" -name '*.nro' | head -1)"
@@ -241,6 +346,8 @@ cat > "$DIST/READ-ME-FIRST.txt" <<'EOF'
 JSRF Encore for Switch
 (the Switch port of JuMatt's JSRF Unleashed)
 
+EXPERIMENTAL pre-release. Expect bugs, and keep your saves backed up.
+
 Copy this whole folder to the SD card as sdmc:/switch/jsrf-encore/
 (so the .nro sits in that folder, beside game/).
 
@@ -260,6 +367,22 @@ first launch checks it and unpacks it into the folder.
 
 The run log is off by default. If you set log=1 in options.txt,
 each run's log lands in sdmc:/switch/jsrf-encore/Logs/last-run.log.
+
+If the game files are missing or in the wrong place, the first launch
+says so on screen and tells you where they go, instead of failing
+quietly.
+
+Your existing options.txt wins the move from an old folder. The
+shipped copy is set aside on the card as options-release-default.txt,
+so a setting you already chose stays chosen; a setting that is not in
+your file takes the new default. If that set-aside name is already
+taken, nothing is overwritten and the note left in the old folder
+lists what stayed behind.
+
+Updating later means replacing the .nro, unless a release changed
+other shipped files and its notes say so. Do not extract a whole zip
+over a working folder unless the notes tell you to: that would
+overwrite your options.txt.
 EOF
 # ---------------------------------------------------------------- options.txt
 # Every option written out at its release default, with a note on each:
@@ -365,9 +488,11 @@ write_default_options() {
         "clock_watch=0" \
         "" \
         "# 1 = in handheld mode, raise any clock that reads below stock" \
-        "# back to stock (fixes a boot that drew GPU 307 MHz). It never" \
-        "# lowers a clock, so sys-clk overclocks are left alone, and it" \
-        "# does nothing docked. 0 = the floor is off." \
+        "# back to stock (for example a boot that drew GPU 307 MHz" \
+        "# instead of the stock 384 MHz). The floor itself never raises" \
+        "# a clock above stock and never lowers one, so sys-clk" \
+        "# overclocks are left alone, and it does nothing docked." \
+        "# 0 = the floor is off. This is not a performance claim." \
         "clock_floor=1" \
         "" \
         "# Log time spent busy-waiting (spinning)." \
@@ -467,12 +592,10 @@ fi
 # the tree is at; build on the release tag so the .nro carries that
 # version.
 if [ "${RELEASE:-0}" = "1" ]; then
-    VER="$(git -C "$FORK_DIR" describe --tags --match 'v[0-9]*' --dirty 2>/dev/null || echo unknown)"
-    case "$VER" in
-        *-g*|*-dirty|unknown)
-            echo "WARNING: the tree is not exactly at a release tag ($VER);" \
-                 "the zip and the .nro's version say so." ;;
-    esac
+    # One version source: the explicit JSRF_VERSION the gate required and
+    # the engine was compiled with. No git describe anywhere in the
+    # release path, so zip, .nro and NACP cannot disagree.
+    VER="v$JSRF_VERSION"
     REL_ROOT="$WORK_DIR/release"
     REL_DIR="$REL_ROOT/switch/jsrf-encore"
     rm -rf "$REL_ROOT"
