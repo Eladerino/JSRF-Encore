@@ -1,4 +1,4 @@
-package com.jumatt.jsrfunleashed;
+package io.github.eladerino.jsrfencore;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -75,7 +75,7 @@ public class SetupActivity extends Activity {
         String other = nativeCheckGame(gameDir().getAbsolutePath());
         if (other != null) {
             if (mStatus == null) showSetup();
-            status("These files won't work with JSRF Unleashed.\n\n" + other
+            status("These files won't work with JSRF Encore.\n\n" + other
                    + "\n\nReplace the files in " + gameDir().getAbsolutePath() + " with a standalone US disc's.");
             return;
         }
@@ -90,7 +90,7 @@ public class SetupActivity extends Activity {
         col.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("JSRF Unleashed");
+        title.setText("JSRF Encore");
         title.setTextSize(28);
         col.addView(title);
 

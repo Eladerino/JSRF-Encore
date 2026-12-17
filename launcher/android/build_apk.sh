@@ -17,7 +17,7 @@
 # in the work folder, which is fine for testing -- but Android only installs
 # an update over an app signed with the same key.
 #
-# Writes <out dir>/JSRF-Unleashed-android-arm64.apk; the work is kept in
+# Writes <out dir>/JSRF-Encore-android-arm64.apk; the work is kept in
 # <out dir>/android-work.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -111,9 +111,9 @@ if [ ! -f "$KS" ]; then
     [ -z "${JSRF_KEYSTORE:-}" ] || { echo "no keystore at $KS"; exit 1; }
     head -c 24 /dev/urandom | base64 | tr -d '\n' > "$PASS"
     keytool -genkeypair -keystore "$KS" -alias jsrf -keyalg RSA -keysize 4096 -validity 36500 \
-            -dname "CN=JSRF Unleashed (test)" -storepass:file "$PASS" -keypass:file "$PASS" > /dev/null 2>&1
+            -dname "CN=JSRF Encore (test)" -storepass:file "$PASS" -keypass:file "$PASS" > /dev/null 2>&1
 fi
-APK="$OUT/JSRF-Unleashed-android-arm64.apk"
+APK="$OUT/JSRF-Encore-android-arm64.apk"
 # The key's password is the keystore's (a PKCS12 keystore has only the one);
 # naming the same file for --key-pass as well would read its second line.
 "$BT/apksigner" sign --ks "$KS" --ks-key-alias jsrf --ks-pass "file:$PASS" \

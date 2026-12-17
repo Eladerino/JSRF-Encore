@@ -163,7 +163,7 @@ int nv_android_main(int argc, char **argv, int (*host)(void))
     if (cache) setenv("TMPDIR", cache, 1);
     if (chdir(game) != 0)
         fprintf(stderr, "[ANDROID] cannot enter %s: %s\n", game, strerror(errno));
-    fprintf(stderr, "[ANDROID] JSRF Unleashed %s\n[ANDROID] game: %s\n[ANDROID] data: %s\n",
+    fprintf(stderr, "[ANDROID] JSRF Encore %s\n[ANDROID] game: %s\n[ANDROID] data: %s\n",
             JSRF_VERSION, game, data);
     jlog_start();
 
@@ -193,7 +193,7 @@ static volatile short g_touch_x, g_touch_y;
 static volatile int   g_touch_stick, g_touch_shown;
 
 JNIEXPORT void JNICALL
-Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeTouch(JNIEnv *env, jclass cls, jint buttons,
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeTouch(JNIEnv *env, jclass cls, jint buttons,
                                                        jint analog, jint x, jint y,
                                                        jboolean stick, jboolean shown)
 {
@@ -236,14 +236,14 @@ int  nv2a_widescreen(void);
 void nv_window_request_widescreen(int on);
 
 JNIEXPORT jboolean JNICALL
-Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeWidescreen(JNIEnv *env, jclass cls)
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeWidescreen(JNIEnv *env, jclass cls)
 {
     (void)env; (void)cls;
     return nv2a_widescreen() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
-Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeSetWidescreen(JNIEnv *env, jclass cls, jboolean on)
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeSetWidescreen(JNIEnv *env, jclass cls, jboolean on)
 {
     (void)env; (void)cls;
     nv_window_request_widescreen(on ? 1 : 0);
@@ -254,14 +254,14 @@ int  nv_window_pref_rstick_camera(void);
 void nv_window_request_rstick_camera(int on);
 
 JNIEXPORT jboolean JNICALL
-Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeRstickCamera(JNIEnv *env, jclass cls)
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeRstickCamera(JNIEnv *env, jclass cls)
 {
     (void)env; (void)cls;
     return nv_window_pref_rstick_camera() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
-Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeSetRstickCamera(JNIEnv *env, jclass cls, jboolean on)
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeSetRstickCamera(JNIEnv *env, jclass cls, jboolean on)
 {
     (void)env; (void)cls;
     nv_window_request_rstick_camera(on ? 1 : 0);
@@ -269,7 +269,7 @@ Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeSetRstickCamera(JNIEnv *env, jc
 
 /* A line for the log, from the Java side. */
 JNIEXPORT void JNICALL
-Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeLog(JNIEnv *env, jclass cls, jstring line)
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeLog(JNIEnv *env, jclass cls, jstring line)
 {
     const char *s = (*env)->GetStringUTFChars(env, line, NULL);
     (void)cls;
@@ -286,7 +286,7 @@ Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeLog(JNIEnv *env, jclass cls, js
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeVersion(JNIEnv *env, jclass cls)
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeVersion(JNIEnv *env, jclass cls)
 {
     (void)cls;
     return (*env)->NewStringUTF(env, JSRF_VERSION);
@@ -295,14 +295,14 @@ Java_com_jumatt_jsrfunleashed_JsrfActivity_nativeVersion(JNIEnv *env, jclass cls
 /* ---- the setup screen's unpacker (SetupActivity) ------------------------- */
 
 JNIEXPORT jstring JNICALL
-Java_com_jumatt_jsrfunleashed_SetupActivity_nativeVersion(JNIEnv *env, jclass cls)
+Java_io_github_eladerino_jsrfencore_SetupActivity_nativeVersion(JNIEnv *env, jclass cls)
 {
     (void)cls;
     return (*env)->NewStringUTF(env, JSRF_VERSION);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_jumatt_jsrfunleashed_SetupActivity_nativeProbe(JNIEnv *env, jclass cls, jstring path)
+Java_io_github_eladerino_jsrfencore_SetupActivity_nativeProbe(JNIEnv *env, jclass cls, jstring path)
 {
     const char *p = (*env)->GetStringUTFChars(env, path, NULL);
     int r = p ? xiso_probe(p) : 0;
@@ -315,7 +315,7 @@ Java_com_jumatt_jsrfunleashed_SetupActivity_nativeProbe(JNIEnv *env, jclass cls,
  * before unpacking it: null if it is, else what to tell the player -- not an
  * Xbox disc image (a zip...), another game's disc, another build of the game. */
 JNIEXPORT jstring JNICALL
-Java_com_jumatt_jsrfunleashed_SetupActivity_nativeCheckImage(JNIEnv *env, jclass cls, jstring path)
+Java_io_github_eladerino_jsrfencore_SetupActivity_nativeCheckImage(JNIEnv *env, jclass cls, jstring path)
 {
     const char *p = (*env)->GetStringUTFChars(env, path, NULL);
     char why[640], text[1300];
@@ -335,7 +335,7 @@ Java_com_jumatt_jsrfunleashed_SetupActivity_nativeCheckImage(JNIEnv *env, jclass
  * again), else what to tell the player. Another build starts and then
  * crashes a few seconds in. */
 JNIEXPORT jstring JNICALL
-Java_com_jumatt_jsrfunleashed_SetupActivity_nativeCheckGame(JNIEnv *env, jclass cls, jstring dir)
+Java_io_github_eladerino_jsrfencore_SetupActivity_nativeCheckGame(JNIEnv *env, jclass cls, jstring dir)
 {
     const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
     char why[512], text[1100];
@@ -363,7 +363,7 @@ static int unpack_progress(void *ctx, uint64_t done, uint64_t total)
  * handed over as a descriptor) into `dest`; progress goes to this.onUnpackProgress(done, total), which
  * returns false to stop. null on success, else a sentence for the player. */
 JNIEXPORT jstring JNICALL
-Java_com_jumatt_jsrfunleashed_SetupActivity_nativeUnpack(JNIEnv *env, jobject self,
+Java_io_github_eladerino_jsrfencore_SetupActivity_nativeUnpack(JNIEnv *env, jobject self,
                                                          jstring iso, jstring dest)
 {
     const char *i = (*env)->GetStringUTFChars(env, iso, NULL);

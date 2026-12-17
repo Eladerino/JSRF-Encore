@@ -1,4 +1,4 @@
-package com.jumatt.jsrfunleashed;
+package io.github.eladerino.jsrfencore;
 
 import android.app.AlertDialog;
 import android.content.pm.ActivityInfo;
@@ -178,7 +178,7 @@ public class JsrfActivity extends SDLActivity
             "Controls",
         };
         mPad.reset();
-        dialog().setTitle("JSRF Unleashed " + nativeVersion())
+        dialog().setTitle("JSRF Encore " + nativeVersion())
             .setItems(items, (d, which) -> {
                 switch (which) {
                 case 0:

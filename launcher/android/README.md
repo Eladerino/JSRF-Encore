@@ -32,7 +32,7 @@ Android only installs an update over an app signed with the same key, so a
 release is always signed with the same one, which is kept out of the
 repository.
 
-The game goes in the app's folder, `Android/data/com.jumatt.jsrfunleashed/files/game`
+The game goes in the app's folder, `Android/data/io.github.eladerino.jsrfencore/files/game`
 (the extracted folder, or unpacked there from a disc image by the first
 screen); its saves are kept there, under `UDATA`, and `Logs/last-run.log`
 beside it. The settings are in `files/settings`.
