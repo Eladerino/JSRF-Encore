@@ -723,7 +723,7 @@ static int host_main(void)
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
-    printf("=== JSRF Unleashed %s -- Jet Set Radio Future, statically recompiled ===\n",
+    printf("=== JSRF Encore %s -- Jet Set Radio Future, statically recompiled ===\n",
            JSRF_VERSION);
     {
         /* The shaders the game draws with, collected by playing it, for the
