@@ -25,6 +25,8 @@ itself over on the first launch, see [Coming from JSRF Unleashed NX](#coming-fro
 
 ## Status
 
+Encore v0.6.0 is an EXPERIMENTAL pre-release.
+
 It boots and plays on real hardware: logos, title, saving and loading,
 character select and gameplay all work. The port aims at stock clocks
 (CPU 1020 MHz, GPU 384 MHz handheld and 768 MHz docked). Lighter areas
@@ -146,9 +148,12 @@ Still being worked on or waiting on a clean hardware test:
   from the old folder on first launch. The scripted end to end migration
   test passed on real hardware, including the real folder move, loading an
   existing save to the starting pad, and exact rollback.
-- **A clock floor.** Some boots start the GPU below stock speed and stay
-  there. A fix that raises it back to stock, never above, corrected every
-  affected boot in testing. The final registered test is still owed.
+- **A clock floor.** Some handheld boots start the GPU at 307 MHz
+  instead of the stock 384 MHz and stay there. The floor, on by default,
+  raises a below-stock clock back to stock; the floor itself never
+  raises a clock above stock and never lowers one, so a sys-clk
+  overclock is left alone. Set `clock_floor=0` in `options.txt` to turn
+  it off. This is not a performance claim.
 - **Enemy camera with the graffiti camera off.** A candidate fix is built.
   It still needs a hands on test against enemies before it can ship.
 - **The Graffiti settings menu.** The new menu look is approved and a Switch
@@ -753,9 +758,10 @@ Licences and full attributions for third-party code are in [NOTICE](NOTICE).
 
 ## License
 
-JSRF Encore is a detached fork, and since December 16, 2026 the program as a
-whole is under the GNU General Public License, version 3
-([LICENSE](LICENSE)). Code that came from JSRF Unleashed and xboxrecomp was
+JSRF Encore is a detached fork. The program as a whole is distributed
+under the GNU General Public License, version 3 only (GPL-3.0-only;
+[LICENSE](LICENSE)). Individual parts keep their own licences. Code that
+came from JSRF Unleashed and xboxrecomp was
 published under MIT and keeps that notice
 ([LICENSES/MIT-xboxrecomp.txt](LICENSES/MIT-xboxrecomp.txt)); the MCPX
 audio-processor code extracted from xemu stays LGPL-2.1-or-later. See

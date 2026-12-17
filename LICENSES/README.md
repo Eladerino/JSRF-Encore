@@ -1,10 +1,11 @@
 # Third-party licence texts
 
-`MIT-xboxrecomp.txt` is the MIT License with sp00nz's copyright, which was
-the top-level `LICENSE` until JSRF Encore moved to GPL-3.0 on 2026-12-16. It
+`MIT-xboxrecomp.txt` is the MIT License with sp00nz's copyright. It
 applies to the code inherited from xboxrecomp and JSRF Unleashed, and keeps
 that code's MIT notice as the MIT License requires. The top-level `LICENSE`
-is now the verbatim GNU General Public License, version 3.
+is the verbatim GNU General Public License, version 3; the program as a
+whole is distributed under GPL-3.0-only, and individual parts keep their
+own licences (see the top-level NOTICE).
 
 `LGPL-2.1.txt` is the verbatim GNU Lesser General Public License v2.1, from
 
@@ -50,3 +51,7 @@ text, verbatim.
     https://github.com/Miggas/JSRF-Recomp
 
 It applies to `port/sse_p3.h`, taken from that project (see NOTICE).
+
+`OFL-SedgwickAveDisplay.txt` is the SIL Open Font License, Version 1.1,
+for Sedgwick Ave Display (Copyright 2017 The Sedgwick Ave Project
+Authors), used in the JSRF Encore banner and `.nro` icon lettering.

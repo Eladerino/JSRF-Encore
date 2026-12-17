@@ -2,15 +2,11 @@ JSRF Encore — licence and third-party attribution
 =================================================
 
 JSRF Encore is a detached fork of JSRF Unleashed (JuMatt), which is built on
-xboxrecomp (sp00nz). Since 2026-12-16 the program as a whole is distributed
-under the GNU General Public License, version 3 (see LICENSE). Changes made
-in JSRF Encore from that date are GPL-3.0, copyright the JSRF Encore
-contributors.
-
-Encore changes made before 2026-12-16 are not covered by the sentence
-above. Their licence wording still needs to be settled explicitly before
-this notice is final, including earlier own work and earlier contributor
-work; nothing here should be read as settling it.
+xboxrecomp (sp00nz). The program as a whole is distributed under the GNU
+General Public License, version 3 only (GPL-3.0-only; see LICENSE),
+copyright the JSRF Encore contributors and the respective authors of the
+parts listed below. Individual parts keep their own licences and notices,
+as listed below; the GPL-3.0-only statement is for the program as a whole.
 
 Code that came from xboxrecomp and JSRF Unleashed was published under the
 MIT License and keeps that notice: the MIT text with sp00nz's copyright is in
@@ -154,9 +150,15 @@ Dear ImGui — in-game menu library
   LICENSES/imgui-MIT.txt), vendored unmodified. The menu drawn with
   it (src/menu) is adapted from the in-game menu of JSRF-PC
   (https://github.com/spriteice/JSRF-PC), a fork of the same upstream
-  project. The licence terms of that adaptation have not been verified,
-  so no MIT claim is made for it here; this still needs to be settled
-  before this notice is final.
+  project. That project's current public notice offers it under the
+  GNU General Public License, version 2 or (at your option) any later
+  version, with an additional permission for code made from the
+  player's own game program, and says releases up to and including
+  b1.4 were MIT and stay so. The exact revision adapted here is not
+  pinned in this repository, so no MIT claim is made for this
+  adaptation. Either published basis is compatible with distributing
+  this program as a whole under GPL-3.0-only, and the JSRF-PC work
+  keeps the rights and notices its authors published for it.
 
 
 MIT — deko3d renderer basis (skeammer/jsrf-nx)
@@ -204,11 +206,10 @@ MPL-2.0 — debug server core (SwitchWakerHD)
   licensed under the Mozilla Public License 2.0; the full text is in
   LICENSES/MPL-2.0.txt.
 
-  The source of these files is this repository, at the paths above:
-
-    https://github.com/Eladerino/jsrf-encore-nx
-
-  That is how to obtain the source, per MPL-2.0 section 3.2.
+  The source of these files is in the JSRF Encore source repository
+  this release is published from, at the paths above, and in the
+  corresponding source for this release. That is how to obtain the
+  source, per MPL-2.0 section 3.2.
 
   The game's own commands on the server live in
   src/nv2a_dk/jsrf_debug_server.cpp (this project's own code, under
@@ -217,6 +218,15 @@ MPL-2.0 — debug server core (SwitchWakerHD)
   overlay_dk.cpp, is likewise MPL-2.0; the licence line is in that
   file's header.
 
+
+OFL-1.1 -- Sedgwick Ave Display
+---------------------------------
+
+  The JSRF Encore banner and .nro icon lettering uses Sedgwick Ave
+  Display. Copyright 2017 The Sedgwick Ave Project Authors
+  (https://github.com/googlefonts/sedgwickave). The font software is
+  licensed under the SIL Open Font License, Version 1.1; the full
+  text is in LICENSES/OFL-SedgwickAveDisplay.txt.
 
 Contributors to xboxrecomp itself are credited in CONTRIBUTORS.md; its MIT
 licence text, with sp00nz's copyright, is LICENSES/MIT-xboxrecomp.txt.
@@ -227,9 +237,15 @@ Design credit -- ReJet, by Rossybergg
 
   https://github.com/Rossybergg/ReJet
 
-  The Remade HUD and the Refined style are heavily inspired by ReJet's
-  Velocity HUD, and its presentation work inspired the direction of
-  this port. Encore's HUD
-  is drawn from scratch in this project's own code, with its own
-  lettering. No ReJet code, art, fonts or sprites are included here.
-  The design credit is Rossybergg's regardless.
+  Earlier HUD exploration in this project was heavily inspired by
+  ReJet's Velocity HUD, and its presentation work inspired the
+  direction of this port. That includes retired HUD styles still
+  present as unreachable source (src/nv2a_dk/dk_hudkit.c); they are
+  not offered in the game. Neither shipping style carries that full
+  layout. Classic is the game's own display and carries none of it.
+  Deck, the new style, keeps a residual debt only: the top-right
+  cluster, the spray-can count and cap, boost indication and the
+  colour jobs, and the Graffiti menu look reuses the same kit palette
+  and shapes. Deck is drawn from scratch in this project's own code,
+  with its own lettering. No ReJet code, art, fonts or sprites are
+  included here. The design credit is Rossybergg's regardless.
