@@ -48,7 +48,8 @@
 #                      generated code (SKIP_RECOMP=1 still applies).
 #   RELEASE=1  also make jsrf-encore-<tag>.zip (in EXPORT_DIR, else
 #              WORK_DIR): the .nro, a fresh options.txt at the release
-#              defaults, READ-ME-FIRST.txt, an empty game/ folder and the
+#              defaults, READ-ME-FIRST.txt, a generated
+#              package-manifest.json, an empty game/ folder and the
 #              license texts (LICENSE, NOTICE, LICENSES/) under
 #              switch/jsrf-encore/, for a GitHub release. Requires an
 #              explicit JSRF_VERSION and JSRF_FREEZE_SHA, HEAD exactly
@@ -542,6 +543,94 @@ write_default_options() {
         "#   JSRF_FENCE_LOG=1          log the game's GPU waits, once a second" > "$1"
 }
 
+# ---------------------------------------------------------------- package manifest
+# Generated from the actual staged release files, never hand-written and
+# never hardcoded hashes. JSON so tools can parse it with a standard
+# library. It lists the version and every shipped entry with its path in
+# the zip, role, size and SHA-256. This is integrity only (files match
+# the package they came in), not authenticity: a manifest inside the
+# same zip cannot prove where the zip came from. The manifest entry
+# itself carries null size and SHA-256, because a file cannot contain
+# its own hash; the empty game/ folder is a directory entry with no
+# hash. Staging fails loudly if an expected entry is missing, if an
+# unexpected entry is staged, or if game/ is not empty.
+write_package_manifest() {
+    python3 - "$1" "$2" "$3" <<'PY'
+import hashlib, json, os, sys
+root, version, licenses_src = sys.argv[1], sys.argv[2], sys.argv[3]
+base = "switch/jsrf-encore"
+manifest_rel = base + "/package-manifest.json"
+def fail(msg):
+    sys.exit("ERROR: package manifest: " + msg)
+if not version:
+    fail("empty version")
+roles = {
+    base + "/jsrf-encore.nro": "nro",
+    base + "/options.txt": "options",
+    base + "/READ-ME-FIRST.txt": "readme",
+    base + "/LICENSE": "license",
+    base + "/NOTICE": "notice",
+}
+if not os.path.isdir(licenses_src):
+    fail("licenses source folder missing: " + licenses_src)
+license_files = []
+for d, subdirs, files in os.walk(licenses_src):
+    subdirs.sort()
+    for f in sorted(files):
+        rel = os.path.relpath(os.path.join(d, f), licenses_src).replace(os.sep, "/")
+        license_files.append(rel)
+if not license_files:
+    fail("licenses source folder is empty: " + licenses_src)
+for rel in license_files:
+    roles[base + "/LICENSES/" + rel] = "licenses"
+game = os.path.join(root, base, "game")
+if not os.path.isdir(game):
+    fail("expected empty game/ folder is missing")
+if os.listdir(game):
+    fail("game/ must ship empty, but it holds: " + ", ".join(sorted(os.listdir(game))))
+staged = set()
+for d, subdirs, files in os.walk(root):
+    for f in files:
+        staged.add(os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/"))
+if manifest_rel in staged:
+    fail("package-manifest.json already staged; refusing to overwrite it")
+missing = sorted(set(roles) - staged)
+if missing:
+    fail("expected staged entries missing: " + ", ".join(missing))
+unexpected = sorted(staged - set(roles))
+if unexpected:
+    fail("unexpected staged entries: " + ", ".join(unexpected))
+entries = []
+for rel in sorted(roles):
+    full = os.path.join(root, rel)
+    h = hashlib.sha256()
+    with open(full, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    entries.append({"path": rel, "role": roles[rel], "type": "file",
+                    "size": os.path.getsize(full), "sha256": h.hexdigest()})
+entries.append({"path": base + "/game/", "role": "game-dir",
+                "type": "directory", "size": None, "sha256": None})
+entries.append({"path": manifest_rel, "role": "manifest",
+                "type": "file", "size": None, "sha256": None})
+entries.sort(key=lambda e: e["path"])
+doc = {
+    "format": "jsrf-encore-package-manifest",
+    "format_version": 1,
+    "version": version,
+    "note": ("Generated at release staging from the staged files. "
+             "Integrity only, not authenticity. The manifest entry has "
+             "null size and sha256 because a file cannot contain its "
+             "own hash; game/ is an empty directory with no hash."),
+    "entries": entries,
+}
+with open(os.path.join(root, manifest_rel), "w", encoding="utf-8", newline="\n") as fh:
+    json.dump(doc, fh, indent=2, ensure_ascii=False)
+    fh.write("\n")
+print("package manifest: %d entries, version %s" % (len(entries), version))
+PY
+}
+
 # ---------------------------------------------------------------- export
 # dist/ is rebuilt from nothing every time, so files kept beside the .nro
 # there (env, settings) vanished with each build. The export folder is
@@ -587,8 +676,10 @@ fi
 # options.txt: that one is the tester's, with whatever diagnostics were
 # turned on), READ-ME-FIRST.txt, an empty game/ folder for a fresh
 # install to drop its own game files into (never the game's files
-# themselves) and the license texts the code's licenses require to
-# travel with copies (LICENSE, NOTICE, LICENSES/). Named after the tag
+# themselves), the license texts the code's licenses require to
+# travel with copies (LICENSE, NOTICE, LICENSES/) and a generated
+# package-manifest.json listing every shipped entry (see
+# write_package_manifest above). Named after the tag
 # the tree is at; build on the release tag so the .nro carries that
 # version.
 if [ "${RELEASE:-0}" = "1" ]; then
@@ -605,6 +696,7 @@ if [ "${RELEASE:-0}" = "1" ]; then
     cp "$DIST/READ-ME-FIRST.txt" "$REL_DIR/READ-ME-FIRST.txt"
     cp "$FORK_DIR/LICENSE" "$FORK_DIR/NOTICE" "$REL_DIR/"
     cp -r "$FORK_DIR/LICENSES" "$REL_DIR/LICENSES"
+    write_package_manifest "$REL_ROOT" "$JSRF_VERSION" "$FORK_DIR/LICENSES"
     ZIP_DIR="$WORK_DIR"
     [ -n "${EXPORTED:-}" ] && ZIP_DIR="$EXPORTED"
     ZIP="$ZIP_DIR/jsrf-encore-$VER.zip"
