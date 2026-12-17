@@ -79,41 +79,73 @@ Already working in development builds on real hardware:
   width without seams. Stretch stays the default for now, and true
   widescreen will be an option. Some scenes still need testing, including
   dialogue, split screen and versus.
-- **Wide culling.** A test build drew scenery at the far edges of the wider
-  view that the game would otherwise skip. That extra scenery costs
-  performance. It is planned as an option that is off by default, and the
-  final option still needs its own hardware test.
-- **A new HUD, in part.** It is heavily inspired by the Velocity HUD in
-  [ReJet](https://github.com/Rossybergg/ReJet) by Rossybergg, whose menu
-  and HUD work set the bar for presentation here: the leaning layout, the
-  can tile, an arrow for every 10 cans, BOOST READY, and the cyan speed
-  staircase that goes pink while boosting all follow his design. Full
-  credit to ReJet for that. Encore's HUD is drawn from scratch in this
-  project's own code, with its own lettering. No ReJet code, art, fonts
-  or sprites are used. On a separate test build, with the stretched
-  picture and the Remade style chosen explicitly, the wired pieces were
-  captured on real hardware: segmented health, spray can count and capacity,
-  speed gauge, and chevron arrows with a BOOST READY plate. The Classic style
-  was checked at the same starting pad. Score, combo, trick, timer, race and
-  soul pieces stay the game's own. Damage, split screen, 4:3, true
-  widescreen and the Refined style were not tested in that flight. The new
-  HUD does not yet work out of the box in a shipped download, so it is not
-  promised here until that is solved and tested on the final build.
+- **Wide culling.** The option is built and off by default. Test captures
+  show scenery at the far edges of the wider view that the game would
+  otherwise skip, and that extra scenery costs performance. The stacked
+  development build has had a bounded hardware pass for this option. That
+  is not a performance claim, and none of this is in v0.5.7.
+- **A new HUD.** Deck is the new look: a cassette deck labelled SIDE B,
+  with health along the tape, a spray can counter and boost lamps, plus a
+  sprayed speed band. In development builds Deck is the default, and it
+  is what resetting the settings returns to. Classic, the game's own
+  display, is the other option. Those are the two HUD styles offered.
+  Both have been captured on real hardware. Score, combo, trick, timer,
+  race and soul pieces stay the game's own. Damage and low health, split
+  screen and dialogue still need hands on testing, and none of this is
+  in v0.5.7. [ReJet](https://github.com/Rossybergg/ReJet) by Rossybergg
+  set the bar for presentation here, and earlier HUD exploration in this
+  project was heavily inspired by its Velocity and other HUD work. Full
+  credit to ReJet for that inspiration. Deck is drawn from scratch in
+  this project's own code, with its own lettering. No ReJet code, art,
+  fonts or sprites are used.
 
-![Real hardware capture from a HUD test build in the stretched picture, showing segmented health, 10 of 30 spray cans, chevron arrows and BOOST READY. The frame rate counter was on for testing](docs/images/encore-hud-development.jpg)
+### Before and after
 
-*Real hardware capture from a test build, not the current release. Stretched
-picture, Remade HUD chosen explicitly, frame rate counter on for testing.
-Only the health, cans, gauge and boost pieces are new.*
+Each pair below is the same place and route in Shibuya Terminal, on
+the same Switch, with the named setting as the change being shown. They
+come from separate boots, so traffic and idle poses can vary. These are
+development build captures, not the current release, and the frame rate
+counter is off. Nothing here is a performance claim.
 
+**HUD.** Classic, the game's own display, then Deck (SIDE B). Health,
+spray cans, speed band and boost are the new pieces; the rest stays the
+game's.
+
+<p>
+  <img src="docs/images/encore-compare-hud-classic.jpg" width="49%" alt="Real hardware capture with the Classic HUD">
+  <img src="docs/images/encore-compare-hud-bside.jpg" width="49%" alt="The same place with the Deck HUD, labelled SIDE B">
+</p>
+
+**Picture.** Original 4:3, stretched 16:9, then true widescreen, all
+with Deck. True widescreen shows more at the sides instead of pulling
+the picture wider. Stretch is still the default in development builds.
+
+<p>
+  <img src="docs/images/encore-compare-picture-43.jpg" width="49%" alt="Real hardware capture in the original 4:3 picture">
+  <img src="docs/images/encore-compare-picture-stretch.jpg" width="49%" alt="The same place stretched to 16:9">
+</p>
+
+![The same place in true widescreen, with more scenery at the sides](docs/images/encore-compare-picture-truewide.jpg)
+
+**Settings menu.** The same Display page in the Classic look, then
+Graffiti. Graffiti art and fonts load at run time from your own copy of
+the game.
+
+<p>
+  <img src="docs/images/encore-compare-menu-classic.jpg" width="49%" alt="The Display settings page in the Classic look">
+  <img src="docs/images/encore-compare-menu-graffiti.jpg" width="49%" alt="The same Display settings page in the Graffiti look">
+</p>
+
+The paired layout here was prompted by how clearly
+[ReJet](https://github.com/Rossybergg/ReJet) shows its own changes. The
+words, captures and code on this page are this project's own.
 
 Still being worked on or waiting on a clean hardware test:
 
 - **The Encore rename.** New name, icon and folder, with an automatic move
   from the old folder on first launch. The scripted end to end migration
-  test passed on real hardware, including the real folder move and exact
-  rollback. Loading an existing save from the new folder still needs a
-  hands on check.
+  test passed on real hardware, including the real folder move, loading an
+  existing save to the starting pad, and exact rollback.
 - **A clock floor.** Some boots start the GPU below stock speed and stay
   there. A fix that raises it back to stock, never above, corrected every
   affected boot in testing. The final registered test is still owed.
@@ -122,30 +154,38 @@ Still being worked on or waiting on a clean hardware test:
 - **The Graffiti settings menu.** The new menu look is approved and a Switch
   test build exists, using art and fonts loaded at run time from your own
   copy of the game. Classic remains an option. It has been captured on real
-  hardware, all seven pages in both looks. A few scroll and popup issues
-  found in that test still need fixing, and it is not in the current
-  release.
-- **A clean missing game screen and rumble.** Test builds exist, but neither
-  has passed the hardware test it needs. Neither is promised for the next
-  release yet.
+  hardware, all seven pages in both looks, and fixes for the scroll and
+  popup issues found in that test have had a bounded hardware pass. It is
+  not in the current release.
+- **A clean missing game screen.** Missing and multiple game images now
+  get a plain screen naming the folder to fix, tested on real hardware in
+  a development build. A single wrong build is not covered yet.
+- **Rumble.** A test build exists, but it has not passed the hardware and
+  hands on tests it needs. It is not promised for the next release.
+- **Encore Studio, planned.** A separate PC tool is being designed to stage
+  mods, convert your own sound files for custom tracks and mixes, and help
+  with custom graffiti when Encore supports it. It is not available yet,
+  and custom graffiti import does not exist in Encore today.
 
 <p>
-  <img src="docs/images/encore-overlay-graffiti-display.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Display page in a test build, over gameplay, with the frame rate counter on for testing">
-  <img src="docs/images/encore-overlay-graffiti-graphics.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Graphics page in a test build, over gameplay, with the frame rate counter on for testing">
+  <img src="docs/images/encore-overlay-graffiti-display.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Display page in a development build, over gameplay, with the frame rate counter off">
+  <img src="docs/images/encore-overlay-graffiti-graphics.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Graphics page in a development build, over gameplay, with the frame rate counter off">
 </p>
 <p>
-  <img src="docs/images/encore-overlay-graffiti-controller.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Controller page in a test build, over gameplay, with the frame rate counter on for testing">
-  <img src="docs/images/encore-overlay-graffiti-music.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Music page in a test build, over gameplay, with the frame rate counter on for testing">
+  <img src="docs/images/encore-overlay-graffiti-controller.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Controller page in a development build, over gameplay, with the frame rate counter off">
+  <img src="docs/images/encore-overlay-graffiti-music.jpg" width="49%" alt="Real hardware capture of the Graffiti settings menu Music page in a development build, over gameplay, with the frame rate counter off">
 </p>
 
-*Real hardware captures from a Graffiti test build, not the current
+*Real hardware captures from a development build, not the current
 release. Display, Graphics, Controller and Music in the Graffiti look,
-over gameplay in the stretched picture, frame rate counter on for
-testing. This is not a performance claim.*
+over gameplay in the stretched picture, frame rate counter off. This
+is not a performance claim.*
 
-- **Performance.** Profiling is ongoing. There is no 60 frames a second
-  claim here, and no performance number will be added without a verified
-  stock clock measurement.
+- **Performance.** Profiling is ongoing, and a fresh profile guided build
+  is planned only after the release scope is frozen and measured against
+  an unprofiled twin. There is no 60 frames a second claim here, and no
+  performance number will be added without a verified stock clock
+  measurement.
 
 Known issues being carried openly: the minimap can go stale or rotate
 wrongly, and the rank column can appear late after a mission. Later areas
@@ -701,11 +741,12 @@ empty tables in their place.
   [`docs/branding/`](docs/branding/README.md). The title lettering in the upstream banner (`docs/images/banner.png`) is
   [Nise JSRF](https://www.dafont.com/nisejsrf.font), a free font by Yoyo.
 - **Rossybergg**, whose [ReJet](https://github.com/Rossybergg/ReJet)
-  Velocity HUD the new HUD here is heavily inspired by, and whose
-  presentation work inspired the direction Encore is taking. Encore's
-  HUD is drawn from scratch in this project's own code, with its own
-  lettering and no ReJet code, art, fonts or sprites used, but the
-  design debt is direct and it is his.
+  menu and HUD presentation, including Velocity, set the bar here.
+  Earlier HUD exploration in this project was heavily inspired by that
+  work, and his presentation work inspired the direction Encore is
+  taking. Deck is drawn from scratch in this project's own code, with
+  its own lettering and no ReJet code, art, fonts or sprites used, but
+  the inspiration is direct and the credit is his.
 - Smilebit and SEGA, who made the game.
 
 Licences and full attributions for third-party code are in [NOTICE](NOTICE).
