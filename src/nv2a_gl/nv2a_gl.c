@@ -5895,7 +5895,14 @@ static float g_wide_ext[4];  /* its x and y extent, for the draw log */
 static int wide_hud_on(void)
 {
     static int on = -1;
-    if (on < 0) { const char *v = getenv("RECOMP_WIDE_HUD"); on = !(v && v[0] == '0'); }
+    if (on < 0) {
+        /* RECOMP_WS_HUD is the Encore menu's HUD AT SCREEN EDGES row, the
+         * same switch on Android as on the Switch; RECOMP_WIDE_HUD, the
+         * GL renderer's own name, still says first. */
+        const char *v = getenv("RECOMP_WIDE_HUD");
+        if (!v) v = getenv("RECOMP_WS_HUD");
+        on = !(v && v[0] == '0');
+    }
     return on;
 }
 /* The content hash (tex_content) of the texture a stage is bound to, from
@@ -11681,6 +11688,24 @@ static void fps_period_init(void)
         double fps = v ? atof(v) : (double)sdl_cfg_get("fps", 60);
         g_fps_period = (fps > 0.0) ? 1.0 / fps : 0.0;
 }
+
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* The Encore menu's rows on Android (src/nv2a_dk/gl/encore_menu_gl.cpp):
+ * the same state the desktop window's own menu holds, so a row there and
+ * a hotkey here never disagree. The cap applies at the next frame and is
+ * kept as fps= in the settings file, the line fps_period_init reads. */
+void nv2a_gl_set_fps_cap(int fps);
+void nv2a_gl_set_fps_cap(int fps)
+{
+    g_fps_period = fps > 0 ? 1.0 / fps : 0.0;
+    sdl_cfg_set("fps", fps);
+    fprintf(stderr, "[WIN] frame rate cap: %d\n", fps);
+}
+void nv2a_gl_set_show_fps(int on);
+void nv2a_gl_set_show_fps(int on) { nv_window_set_show_fps(on); }
+unsigned nv2a_gl_draws(void);
+unsigned nv2a_gl_draws(void) { return S.draws; }
+#endif
 
 /* How much of the wait before a frame is spun rather than slept: the part a
  * sleep cannot be trusted to deliver.

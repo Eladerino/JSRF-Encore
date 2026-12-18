@@ -2667,6 +2667,9 @@ void dk_imgui_menu_warm(void)
 extern "C" {
 void dk_ui_pic_rect(int *r);
 __attribute__((weak)) int xbox_hud_style(void);
+/* The frame counter's line where the build draws it here (GL ES:
+ * encore_menu_gl.cpp); the Switch draws its own. */
+__attribute__((weak)) int dk_ui_corner_text(char *out, size_t cap);
 __attribute__((weak)) void xbox_hud_read(int *show, float *health, int *cans, int *cap, float *speed,
                                          int *boosting);
 __attribute__((weak)) void xbox_hud_rider(char *out, size_t n);
@@ -2819,7 +2822,8 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
         char abuf[96], tbuf[192];
         unsigned seq = dk_menu_nowplaying_poll(abuf, sizeof abuf,
                                                tbuf, sizeof tbuf);
-        if (!s_npui.active && (!seq || seq == s_npui.seen) && !hud_pending()) return;
+        if (!s_npui.active && (!seq || seq == s_npui.seen) && !hud_pending()
+            && !(dk_ui_corner_text && dk_ui_corner_text(abuf, sizeof abuf))) return;
     }
     ImGuiIO &io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(fb_w), float(fb_h));
@@ -2839,6 +2843,18 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
     ImGui::NewFrame();
     hud_style_draw(fb_w, fb_h, io.DeltaTime);
     now_playing_update(fb_w, fb_h, 1);
+    {
+        char cbuf[96];
+        if (dk_ui_corner_text && dk_ui_corner_text(cbuf, sizeof cbuf)) {
+            int r[4] = { 0, 0, fb_w, fb_h };
+            dk_ui_pic_rect(r);
+            ImDrawList *dl = ImGui::GetForegroundDrawList();
+            float sz = ImGui::GetFontSize() * (fb_h > 900 ? 1.25f : 1.0f);
+            ImVec2 at(float(r[0]) + sz * 0.6f, float(r[1]) + sz * 0.4f);
+            dl->AddText(ImGui::GetFont(), sz, ImVec2(at.x + 2.0f, at.y + 2.0f), IM_COL32(0, 0, 0, 200), cbuf);
+            dl->AddText(ImGui::GetFont(), sz, at, IM_COL32(255, 255, 255, 235), cbuf);
+        }
+    }
     ImGui::Render();
     dk_imgui_render(ImGui::GetDrawData(), fb_w, fb_h);
 }

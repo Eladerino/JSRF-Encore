@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <errno.h>
 #include <sys/stat.h>
@@ -131,6 +132,78 @@ __attribute__((constructor(101))) static void android_env(void)
         setenv(k_env[i][0], k_env[i][1], 0);
 }
 
+/* options.txt, the file beside the settings file. The Encore menu writes it
+ * for every choice that takes hold at the next start (and for some that act
+ * at once, so the next start keeps them); the Switch launcher reads it back
+ * at boot, and up to 0.2.4 nothing here did, so those choices fell back to
+ * their defaults each time the app started. Same format as the Switch's:
+ * friendly names, '#' for a comment, raw RECOMP_ and JSRF_ lines passed
+ * through. scale is not read here: on Android it lives in the settings file
+ * (the RENDER SCALE row writes it there). Read in nv_android_main, before
+ * the engine starts, so it wins over k_env's defaults. */
+static const struct { const char *name, *var; int presence; } k_opts[] = {
+    { "widescreen",      "RECOMP_WIDESCREEN",      0 },
+    { "stretch",         "JSRF_WIDE_STRETCH",      0 },
+    { "aniso",           "RECOMP_GL_ANISO",        0 },
+    { "fps",             "RECOMP_FPS",             0 },
+    { "mute",            "RECOMP_MUTE",            0 },
+    { "profile",         "RECOMP_GL_PROFILE",      1 },
+    { "sample",          "JSRF_SAMPLE",            0 },
+    { "log_direct",      "JSRF_LOG_DIRECT",        0 },
+    { "log",             "JSRF_LOG",               0 },
+    { "fast_gpu",        "RECOMP_NV2A_FLUSH_ACK",  0 },
+    { "nintendo_layout", "RECOMP_NINTENDO_LAYOUT", 0 },
+    { "show_fps",        "RECOMP_SHOW_FPS",        0 },
+    { "show_fps_ms",     "RECOMP_DK_FPS_MS",       0 },
+    { "show_fps_drw",    "RECOMP_DK_FPS_DRW",      0 },
+};
+
+static void read_options(const char *data)
+{
+    char path[1024], line[512], seen[1024];
+    size_t i, n = 0;
+    FILE *f;
+
+    snprintf(path, sizeof path, "%s/options.txt", data);
+    f = fopen(path, "r");
+    if (!f) {
+        fprintf(stderr, "[ANDROID] options.txt: none yet\n");
+        return;
+    }
+    seen[0] = 0;
+    while (fgets(line, sizeof line, f)) {
+        char *k = line, *eq, *v, *end;
+        const char *what = NULL;
+        if (!memcmp(k, "\xEF\xBB\xBF", 3)) k += 3;   /* a UTF-8 mark */
+        while (*k == ' ' || *k == '\t') k++;
+        eq = strchr(k, '=');
+        if (*k == '#' || !eq || eq == k) continue;
+        for (end = eq; end > k && (end[-1] == ' ' || end[-1] == '\t'); end--) ;
+        *end = 0;
+        v = eq + 1;
+        while (*v == ' ' || *v == '\t') v++;
+        end = v + strcspn(v, "\r\n#");
+        while (end > v && (end[-1] == ' ' || end[-1] == '\t')) end--;
+        *end = 0;
+        if (!strcasecmp(k, "scale")) continue;        /* the settings file's */
+        for (i = 0; i < sizeof k_opts / sizeof k_opts[0]; i++)
+            if (!strcasecmp(k, k_opts[i].name)) break;
+        if (i < sizeof k_opts / sizeof k_opts[0]) {
+            if (k_opts[i].presence && (!*v || !strcmp(v, "0"))) unsetenv(k_opts[i].var);
+            else setenv(k_opts[i].var, v, 1);
+            what = k;
+        } else if (!strncmp(k, "RECOMP_", 7) || !strncmp(k, "JSRF_", 5)) {
+            if (!*v) unsetenv(k);
+            else setenv(k, v, 1);
+            what = k;
+        }
+        if (what && n + strlen(what) + strlen(v) + 3 < sizeof seen)
+            n += (size_t)snprintf(seen + n, sizeof seen - n, " %s=%s", what, v);
+    }
+    fclose(f);
+    fprintf(stderr, "[ANDROID] options.txt:%s\n", seen[0] ? seen : " (nothing set)");
+}
+
 struct host_call { int (*host)(void); int rc; };
 
 static void *host_thread(void *p)
@@ -170,6 +243,7 @@ int nv_android_main(int argc, char **argv, int (*host)(void))
         fprintf(stderr, "[ANDROID] cannot enter %s: %s\n", game, strerror(errno));
     fprintf(stderr, "[ANDROID] JSRF Encore %s\n[ANDROID] game: %s\n[ANDROID] data: %s\n",
             JSRF_VERSION, game, data);
+    read_options(data);
     jlog_start();
 
     call.host = host;
@@ -371,6 +445,58 @@ Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeMenuTouch(JNIEnv *env, jc
 {
     (void)env; (void)cls;
     if (encore_menu_touch) encore_menu_touch(fx, fy, down ? 1 : 0);
+}
+
+/* The phone's own menu panel (EncoreMenu.java, encore_menu_gl.cpp's
+ * bridge): it says when it is in charge, sends its taps as actions,
+ * and reads the open page as a JSON snapshot when that moves. */
+void  encore_menu_native(int on) __attribute__((weak));
+void  encore_menu_act(int op, int page, int row, int ival, float fval) __attribute__((weak));
+char *encore_menu_state(unsigned *seen) __attribute__((weak));
+
+JNIEXPORT jboolean JNICALL
+Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeAvailable(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    return encore_menu_native && encore_menu_act && encore_menu_state ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeInCharge(JNIEnv *env, jclass cls, jboolean on)
+{
+    (void)env; (void)cls;
+    if (encore_menu_native) encore_menu_native(on ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeAct(JNIEnv *env, jclass cls, jint op, jint page,
+                                                         jint row, jint ival, jfloat fval)
+{
+    (void)env; (void)cls;
+    if (encore_menu_act) encore_menu_act(op, page, row, ival, fval);
+}
+
+static unsigned g_menu_seen;  /* the UI thread's last snapshot serial */
+
+JNIEXPORT jstring JNICALL
+Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeState(JNIEnv *env, jclass cls)
+{
+    char *s;
+    jstring out;
+    (void)cls;
+    if (!encore_menu_state) return NULL;
+    s = encore_menu_state(&g_menu_seen);
+    if (!s) return NULL;
+    out = (*env)->NewStringUTF(env, s);
+    free(s);
+    return out;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeResync(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    g_menu_seen = 0u - 1u;  /* the next read returns the snapshot whatever its serial */
 }
 
 /* A line for the log, from the Java side. */

@@ -424,7 +424,15 @@ enum { R_SECTION = DK_R_SECTION, R_INFO = DK_R_INFO, R_CHECK = DK_R_CHECK,
 static const char *file_build_value(intptr_t a, char *buf, size_t n)
 { (void)a; snprintf(buf, n, "%s", recomp_version()); return buf; }
 static const char *file_renderer_value(intptr_t a, char *buf, size_t n)
-{ (void)a; snprintf(buf, n, "THE SWITCH'S OWN GPU INTERFACE\nRENDER SCALE: %s", dk_ui_scale_name()); return buf; }
+{
+    (void)a;
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    snprintf(buf, n, "OPENGL ES 3 (ANDROID)\nRENDER SCALE: %s", dk_ui_scale_name());
+#else
+    snprintf(buf, n, "THE SWITCH'S OWN GPU INTERFACE\nRENDER SCALE: %s", dk_ui_scale_name());
+#endif
+    return buf;
+}
 static const char *file_about_value(intptr_t a, char *buf, size_t n)
 { (void)a; snprintf(buf, n,
     "JSRF ENCORE, A FAN-MADE PORT OF JET SET RADIO FUTURE TO THE NINTENDO SWITCH,\n"
@@ -539,6 +547,36 @@ static void scale_set(intptr_t a, int i)
     }
     dk_ui_request_scale(i); options_set("scale", k_scale_values[i]);
 }
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* Android: the GL renderer's internal resolution, a whole multiple of the
+ * Xbox's 640x480, 1x to 4x. The launcher (port/android/jsrf_android.c)
+ * reads scale= from the settings file at start and the renderer sizes its
+ * targets once, so a pick applies from the next start. There is no AUTO or
+ * MAX here: those are the Switch renderer's dynamic scale. */
+static const char *k_gscale_choices[] = { "1X  640X480", "2X  1280X960", "3X  1920X1440", "4X  2560X1920" };
+static int  gscale_get(intptr_t a)
+{
+    int v;
+    (void)a;
+    v = cfg_get("scale", 2);
+    return (v < 1 ? 1 : v > 4 ? 4 : v) - 1;
+}
+static void gscale_set(intptr_t a, int i) { (void)a; cfg_set("scale", i + 1); }
+static const char *k_aniso_values_g[] = { "0", "2", "4", "8", "16" };
+/* Android: the GL renderer's forced anisotropy, aniso= in the settings file
+ * (RECOMP_GL_ANISO over it), 16 when never set. Read once at start. */
+static int  ganiso_get(intptr_t a)
+{
+    const char *e = getenv("RECOMP_GL_ANISO");
+    int v = cfg_get("aniso", e ? atoi(e) : 16), i;
+    (void)a;
+    for (i = 4; i > 0; i--)
+        if (v >= atoi(k_aniso_values_g[i])) return i;
+    return 0;
+}
+static void ganiso_set(intptr_t a, int i)
+{ (void)a; cfg_set("aniso", i == 0 ? 1 : atoi(k_aniso_values_g[i])); }
+#endif
 static int  fps_get(intptr_t a) { (void)a; return dk_ui_fps_state(); }
 static void fps_set(intptr_t a, int on)
 { (void)a; dk_ui_request_fps(on); options_set_int("show_fps", on); }
@@ -643,7 +681,13 @@ static int  vsync_get(intptr_t a)
     const char *e = getenv("RECOMP_VSYNC");
     (void)a;
     if (e) return atoi(e) != 0;
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    /* Android's GL renderer starts with vsync off when the file has no
+     * line (nv_window_pref_vsync): the row shows what it will do. */
+    if (s_vsync_cache < 0) s_vsync_cache = cfg_get("vsync", 0) != 0;
+#else
     if (s_vsync_cache < 0) s_vsync_cache = cfg_get("vsync", 1) != 0;
+#endif
     return s_vsync_cache;
 }
 static void vsync_set(intptr_t a, int on)
@@ -711,7 +755,11 @@ static int fps_shown(intptr_t a) { (void)a; return dk_ui_fps_state(); }
 static int scale_is_auto(intptr_t a) { (void)a; return scale_get(0) == 0; }
 static const DkRow k_display_rows[] = {
     SECTION("FRAME"),
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    CHOICE_NS("RENDER SCALE (RESTART)", "How much detail the picture is drawn with inside, before it is shown at the screen's size: a whole multiple of the Xbox's 640x480. Higher is sharper and works the phone harder; 2X is the default. The renderer sizes its pictures once at start, so a pick applies from the next start. Kept in the settings file.", gscale_get, gscale_set, k_gscale_choices),
+#else
     CHOICE("RENDER SCALE", "How much detail the picture is drawn with inside, before it is shown at the screen's size. Auto follows the screen; Max is the sharpest and the slowest. Applies at once and is kept in options.txt.", scale_get, scale_set, k_scale_choices),
+#endif
     CHOICEA_NS("AUTO SCALE GPU BUDGET (RESTART)", "How much GPU time a frame may take before Auto render scale steps the picture down to hold the frame rate, and how far under it frames must run before it steps back up. Only matters while RENDER SCALE is AUTO, and the row is dimmed otherwise. The renderer reads it when the scale is set up, so it applies from the next start. Kept in options.txt.", gpubudget_get, gpubudget_set, k_gpubudget_choices, 0, scale_is_auto),
     CHOICE("FRAME RATE", "The fastest the picture may change, in frames per second. 30 holds each picture for two frames: an even cadence at full game speed, which smooths scenes that wobble between rates -- heavy scenes run no faster for it, and the menu redraws at the capped rate while it is on. Applies at once and is kept in options.txt.", fpscap_get, fpscap_set, k_fpscap_choices),
     CHECK_NS("VSYNC (RESTART)", "Wait for the screen's refresh before showing each frame: on is smooth and tear-free; off shows each frame the moment it is ready, which can tear. The swapchain is built with it, so it applies from the next start. Kept in the settings file and options.txt.", vsync_get, vsync_set),
@@ -809,7 +857,11 @@ static const DkRow k_graphics_rows[] = {
     CHECK_NS("HUD AT SCREEN EDGES (RESTART)", "In TRUE WIDE, move the health bar, gauge and spray count out to the screen's edges instead of leaving them where the 4:3 picture had them. Off leaves the whole cluster in the middle. The setting is read at start, so it applies from the next start. Kept in options.txt.", wshud_get, wshud_set),
     CHECK_NS("HOLD 4:3 SCREENS (RESTART)", "In TRUE WIDE, keep character select at 4:3, and the VS and graffiti setup screens the same way. Those setup screens are not fully tested yet. Menus and pause are not held. Off squeezes those setup screens too. The setting is read at start, so it applies from the next start. Kept in options.txt.", wshold_get, wshold_set),
     CHECK_NS("WIDE CULLING (RESTART)", "In TRUE WIDE, keep scenery at the sides of the screen drawn instead of letting the game cull it for the 4:3 picture, so less pops in at the edges. Off by default: the extra scenery can slow heavy areas noticeably. The setting is read at start, so it applies from the next start. Kept in options.txt.", wscull_get, wscull_set),
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    CHOICE_NS("TEXTURE ANISOTROPY (RESTART)", "Sharper textures at glancing angles, up to the chosen level; 16X is the default. The renderer reads it once at start, so it applies from the next start. Kept in the settings file.", ganiso_get, ganiso_set, k_aniso_choices),
+#else
     CHOICE_NS("TEXTURE ANISOTROPY (RESTART)", "Sharper textures at glancing angles, up to the chosen level. The renderer's samplers are built with it, so it applies from the next start. Kept in options.txt. Your options.txt aniso choice is honoured until you change this.", aniso_get, aniso_set, k_aniso_choices),
+#endif
     SECTION("POST-PROCESSING"),
     CHOICE("CRT FILTER", "The texture of a CRT television over the picture: fine dark lines between the picture's rows and the colour grille a tube's mask makes, stronger towards MAX. Applies at once; kept in options.txt.", postcrt_get, postcrt_set, k_post_choices),
     CHOICE("VIGNETTE", "The picture's corners and edges fall off into shadow, as a tube's light does; the middle is untouched. Stronger towards MAX. Applies at once; kept in options.txt.", postvig_get, postvig_set, k_post_choices),
@@ -1975,15 +2027,29 @@ static volatile uint32_t s_buttons; /* the pad latch, from the input thread */
 #if defined(XBOXRECOMP_ENCORE_MENU)
 /* Android (src/nv2a_dk/gl) draws with GL ES, not Deko3D: rows for the
  * Switch renderer's own controls are left out, so every row shown
- * does something there. Whole sections go by their header; single
+ * does something there. Everything else is kept; the full list, row
+ * by row with the reason for each, is the 0.2.5 options audit. Whole sections go by their header; single
  * rows by their label. A section left with no rows goes too. */
 static const char *const k_android_skip_rows[] = {
-    "RENDER SCALE", "AUTO SCALE GPU BUDGET (RESTART)", "SHOW FRAME TIME (MS)",
-    "SHOW DRAWS (DRW/F)", "TEXTURE ANISOTROPY (RESTART)",
+    /* The Switch renderer's dynamic scale: GL's scale is fixed at start. */
+    "AUTO SCALE GPU BUDGET (RESTART)",
+    /* True wide's own machinery (the Switch renderer's squeeze): the GL
+     * renderer's widescreen keeps its own fixed culling and holds no
+     * screens at 4:3, so these two would do nothing. */
+    "HOLD 4:3 SCREENS (RESTART)", "WIDE CULLING (RESTART)",
+    /* The debug server is not built into the Android app. */
+    "DEBUG SERVER (RESTART)",
+    /* The Switch renderer's own switches (Deko3D): nothing in the GL
+     * renderer reads them. */
+    "RENDERER ON ITS OWN THREAD", "DATA RING CPU-CACHED", "COMPRESS RENDER TARGETS",
+    "HEARTBEAT SQUARE", "SHADER COMPILE AT START", "MIP LEVELS", "WHITE TEXTURE BORDER",
+    "FOG", "FACE CULLING", "POLYGON OFFSET", "FIXED-FUNCTION LIGHTING", "TEXGEN AND MATRICES",
+    "PIXEL-CENTRE ALIGN", "VERTEX DEPTH CLAMP", "STORED ALPHA", "TEXTURE MEMORY",
+    "REBUILD SHADER PACK",
 };
 static const char *const k_android_skip_sections[] = {
-    "POST-PROCESSING", "LIVE COMPARE", "DIAGNOSTICS (RESTART)",
-    "ENGINE (RESTART)", "EXECUTOR (RESTART)",
+    /* Measurements inside the Switch renderer. */
+    "LIVE COMPARE",
 };
 static int android_in(const char *const *list, int n, const char *label)
 {
