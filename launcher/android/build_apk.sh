@@ -68,14 +68,15 @@ echo "== resources, code, package"
 R="$W/res"
 rm -rf "$R" "$W/assets" "$W/gen" "$W/classes" "$W/dex" "$W/apk"
 cp -R "$here/res" "$R"
-ICON="$repo/launcher/icon/AppIcon.iconset/icon_256x256.png"
+# Encore's own Side B icon (docs/branding), the same image as the Switch .nro.
+ICON="$repo/port/switch/icon.jpg"
 for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
     mkdir -p "$R/mipmap-${d%%:*}"
     out="$R/mipmap-${d%%:*}/ic_launcher.png"
     if command -v sips >/dev/null 2>&1; then
         sips -z "${d##*:}" "${d##*:}" "$ICON" --out "$out" > /dev/null
     else
-        python3 -c "import sys;from PIL import Image;Image.open(sys.argv[1]).resize((int(sys.argv[2]),)*2,Image.LANCZOS).save(sys.argv[3])" \
+        python3 -c "import sys;from PIL import Image;Image.open(sys.argv[1]).convert('RGB').resize((int(sys.argv[2]),)*2,Image.LANCZOS).save(sys.argv[3])" \
             "$ICON" "${d##*:}" "$out" 2>/dev/null || cp "$ICON" "$out"
     fi
 done
