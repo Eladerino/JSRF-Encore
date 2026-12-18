@@ -49,6 +49,11 @@ public class JsrfActivity extends SDLActivity
     /* The phone's own menu panel (EncoreMenu.java); null in a build
      * without the Encore menu, which keeps the touch settings dialog. */
     private EncoreMenu mMenu;
+    /* The stock-widget phone panel (EncoreMenu, 0.2.5) is parked: it lost
+     * the menu's look and its taps never reached the core on the phone.
+     * Encore's own menu draws instead, sized for a finger
+     * (dk_ui_touch_scale), with drag and fling scrolling. */
+    private static final boolean PHONE_PANEL = false;
     private InputManager mInput;
     private String mPadsSaid = "";
 
@@ -74,7 +79,7 @@ public class JsrfActivity extends SDLActivity
         mPad = new TouchPadView(this, this);
         mLayout.addView(mPad, new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (EncoreMenu.available()) {
+        if (PHONE_PANEL && EncoreMenu.available()) {
             mMenu = new EncoreMenu(this, mLayout, shown -> { if (mPad != null) mPad.setMenu(shown); });
             mMenu.start();
         }

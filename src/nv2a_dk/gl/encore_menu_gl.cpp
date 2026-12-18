@@ -370,6 +370,38 @@ extern "C" void dk_ui_menu_panel(int fb_w, int fb_h, float *x, float *y, float *
  * talks to a finger, not a pad, while no controller is connected. */
 extern "C" int dk_ui_touch_overlay(void) { return 1; }
 
+/* The touch panel's scale step, sized for a finger: the menu's 17 px
+ * body type lands near 15 dp on the phone's own screen (Android's
+ * reading size), so a row is a thumb's height. The display's density
+ * comes from SDL (Android's densityDpi / 160), corrected for a drawable
+ * that is smaller than the screen. Never under the old 1.5 step, and
+ * never so big that the panel's header, tabs, rows and footer stop
+ * fitting the height (about 470 menu pixels at u = 1). */
+extern "C" float dk_ui_touch_scale(int fb_w, int fb_h)
+{
+    static float density = -1.0f;
+    static int screen_short = 0;
+    if (density < 0.0f) {
+        float ddpi = 0.0f;
+        density = 0.0f;
+        if (SDL_GetDisplayDPI(0, &ddpi, nullptr, nullptr) == 0 && ddpi > 0.0f) density = ddpi / 160.0f;
+        SDL_DisplayMode m;
+        if (SDL_GetDesktopDisplayMode(0, &m) == 0) screen_short = m.w < m.h ? m.w : m.h;
+    }
+    const int fb_short = fb_w < fb_h ? fb_w : fb_h;
+    float u = fb_short >= 1000 ? 1.5f : 1.0f;
+    if (density > 0.0f) {
+        float d = density;
+        if (screen_short > 0 && fb_short > 0) d *= float(fb_short) / float(screen_short);
+        const float want = d * 15.0f / 17.0f;
+        if (want > u) u = want;
+    }
+    const float fit = float(fb_short) / 470.0f;
+    if (u > fit) u = fit;
+    if (u < 1.0f) u = 1.0f;
+    return u;
+}
+
 static std::atomic<int> g_pad_seen{0};
 extern "C" int dk_ui_pad_connected(void) { return g_pad_seen.load(std::memory_order_relaxed); }
 

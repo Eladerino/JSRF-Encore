@@ -59,6 +59,8 @@ __attribute__((weak)) int  dk_ui_pointer(float *x, float *y, int *down);
  * finger); dk_ui_pad_connected says whether a controller is in. */
 __attribute__((weak)) int  dk_ui_touch_overlay(void);
 __attribute__((weak)) int  dk_ui_pad_connected(void);
+/* The touch panel's scale step, sized for a finger on that screen. */
+__attribute__((weak)) float dk_ui_touch_scale(int fb_w, int fb_h);
 }
 
 namespace {
@@ -367,6 +369,14 @@ void feed_input(ImGuiIO &io, uint32_t buttons)
 
 /* A plate that is pure decoration (the footer keys, HELP):
  * a styled button the pad can never land on. */
+/* The UI's scale step: 1.5 from 1000 px up, as the old menu's; a
+ * touch panel asks the host for a finger-sized one instead. */
+float menu_u(int fb_w, int fb_h)
+{
+    if (dk_ui_touch_overlay && dk_ui_touch_overlay() && dk_ui_touch_scale) return dk_ui_touch_scale(fb_w, fb_h);
+    return fb_h >= 1000 ? 1.5f : 1.0f;
+}
+
 /* The finger as ImGui's mouse (touch source), from the host's
  * pointer hook. A press that moves past a few pixels turns into a
  * drag that scrolls the window it started on, and is then taken
@@ -378,29 +388,52 @@ void feed_pointer(ImGuiIO &io)
     static bool was_down, dragging, outside;
     static ImVec2 at_down, last;
     static ImGuiWindow *drag_win;
+    /* A fling: the finger's speed at release (px a second, smoothed
+     * over the last few moves) carries the list on and dies away, the
+     * way a phone's own lists coast. Any new press stops it. */
+    static ImGuiWindow *fling_win;
+    static float vel, fling;
+    const float dt = io.DeltaTime > 0.0f && io.DeltaTime < 0.1f ? io.DeltaTime : 1.0f / 60.0f;
     float x = 0.0f, y = 0.0f;
     int down = 0;
     if (!dk_ui_pointer || !dk_ui_pointer(&x, &y, &down))
         return;
+    const float u = menu_u(int(io.DisplaySize.x), int(io.DisplaySize.y));
+    if (fling_win && !down) {
+        ImGui::SetScrollY(fling_win, fling_win->Scroll.y - fling * dt);
+        fling *= std::exp(-4.0f * dt);
+        const float y0 = fling_win->Scroll.y;
+        /* Spent, or against the end it is heading for. */
+        if (std::fabs(fling) < 30.0f * u || (fling > 0.0f && y0 <= 0.0f) || (fling < 0.0f && y0 >= fling_win->ScrollMax.y))
+            fling_win = nullptr;
+    }
     io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
     const ImVec2 p(x, y);
     if (down && !was_down) {
         at_down = last = p;
         dragging = false;
+        fling_win = nullptr;
+        vel = 0.0f;
         outside = p.x < g_panel_min.x || p.x > g_panel_max.x || p.y < g_panel_min.y || p.y > g_panel_max.y;
+        /* The list under the finger: the hovered window, or the
+         * first one up its parents that scrolls (a row's own frame
+         * can be the hovered one). */
         drag_win = ImGui::GetCurrentContext()->HoveredWindow;
+        while (drag_win && drag_win->ScrollMax.y <= 0.0f && (drag_win->Flags & ImGuiWindowFlags_ChildWindow))
+            drag_win = drag_win->ParentWindow;
         io.AddMousePosEvent(x, y);
         io.AddMouseButtonEvent(0, true);
     } else if (down) {
-        const float u = io.DisplaySize.y >= 1000.0f ? 1.5f : 1.0f;
-        if (!dragging && std::fabs(p.y - at_down.y) > 12.0f * u && drag_win && drag_win->ScrollMax.y > 0.0f) {
+        if (!dragging && std::fabs(p.y - at_down.y) > 10.0f * u && drag_win && drag_win->ScrollMax.y > 0.0f) {
             dragging = true;
             /* Off the panel and up: nothing is chosen on release. */
             io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
             io.AddMouseButtonEvent(0, false);
         }
         if (dragging) {
-            ImGui::SetScrollY(drag_win, drag_win->Scroll.y - (p.y - last.y));
+            const float dy = p.y - last.y;
+            ImGui::SetScrollY(drag_win, drag_win->Scroll.y - dy);
+            vel = vel * 0.6f + (dy / dt) * 0.4f;
         } else {
             io.AddMousePosEvent(x, y);
         }
@@ -413,6 +446,9 @@ void feed_pointer(ImGuiIO &io)
             if (outside && out_now && g_choice_row < 0 && dk_menu_modal_action() == DK_ACT_NONE
                 && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
                 xbox_MenuSetOpen(0);
+        } else if (std::fabs(vel) > 120.0f * u) {
+            fling_win = drag_win;
+            fling = vel > 6000.0f * u ? 6000.0f * u : vel < -6000.0f * u ? -6000.0f * u : vel;
         }
         dragging = false;
         drag_win = nullptr;
@@ -785,7 +821,7 @@ void build_menu(int fb_w, int fb_h)
     }
     int npages = 0;
     const DkPage *pages = dk_menu_pages(&npages);
-    const float u = fb_h >= 1000 ? 1.5f : 1.0f;  // the UI's scale step, as the old menu's sc
+    const float u = menu_u(fb_w, fb_h);  // the UI's scale step (a finger's on a touch panel)
     ImDrawList *wdl = nullptr;
 
     /* Pages move on the bumpers, as they always have -- when no
@@ -893,6 +929,8 @@ void build_menu(int fb_w, int fb_h)
     g_panel_min = ImVec2(px, py);
     g_panel_max = ImVec2(px + pw, py + ph);
     const bool touch = touch_overlay();
+    /* A finger grabs a wider scrollbar; the pad screen keeps its own. */
+    ImGui::GetStyle().ScrollbarSize = touch ? 7.0f * u : 12.0f;
     /* A touch panel's close button sits at the header's right end,
      * clear of the frame's cut corner, with SETTINGS and the frame's
      * bar marks moved in beside it (Phantom Tracks' header has its
@@ -1290,8 +1328,15 @@ void build_menu(int fb_w, int fb_h)
 
     /* ── The body: rows and help on their own sub-panels ── */
     const float footer_h = 38.0f * u;
-    const float body_h = ImGui::GetContentRegionAvail().y - footer_h - 6.0f * u;
-    const float rows_w = ImGui::GetContentRegionAvail().x * 0.60f;
+    const float body_all = ImGui::GetContentRegionAvail().y - footer_h - 6.0f * u;
+    /* A touch panel is narrow and its type is finger-sized, so the
+     * rows take the whole width and the help pane becomes a strip
+     * under them (the focused row's name and words, scrolled by a
+     * drag when they run long). A pad screen keeps rows and help
+     * side by side. */
+    const float help_strip = touch ? std::fmin(body_all * 0.30f, 150.0f * u) : 0.0f;
+    const float body_h = touch ? body_all - help_strip - ImGui::GetStyle().ItemSpacing.y : body_all;
+    const float rows_w = touch ? ImGui::GetContentRegionAvail().x : ImGui::GetContentRegionAvail().x * 0.60f;
     /* A core modal (map jump confirm, cheat warning, ...) is armed.
      * Sampled here, after page handling: landing on the Cheats page
      * arms the warning inside set_page, and a choice pick arms its
@@ -1949,17 +1994,20 @@ void build_menu(int fb_w, int fb_h)
         dk_menu_set_focus_row(focused_now);
     }
     /* ── The help pane: the focused row's own words ── */
-    ImGui::SameLine();
+    if (!touch) ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_ChildBg, graffiti ? kHkStrip : kHelpFace);
     ImGui::PushStyleColor(ImGuiCol_Border, graffiti ? kHkInk : kRowsEdge);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * u, 12.0f * u));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, graffiti ? 0.0f : ImGui::GetStyle().ChildRounding);
-    ImGui::BeginChild("##help", ImVec2(0.0f, body_h), ImGuiChildFlags_Borders);
+    ImGui::BeginChild("##help", ImVec2(0.0f, touch ? help_strip : body_h), ImGuiChildFlags_Borders);
     ImGui::PushFont(nullptr, 15.0f * u);  // the pane speaks a step quieter than the rows
     {
         int hi = focused_now >= 0 ? focused_now : g_focus_row;
         const DkRow *hr = hi >= 0 && hi < pg.nrows ? &rows[hi] : nullptr;
-        if (graffiti) {
+        if (touch) {
+            /* The strip under the rows has no room to spare: the row's
+             * name heads it and needs no HELP plate over it. */
+        } else if (graffiti) {
             /* HELP as a small HUD plate in cyan, corners cut, keylined,
              * lettered in ink. */
             const float ts = 13.0f * u, tw = letter_w("HELP", ts, u);
@@ -1987,7 +2035,7 @@ void build_menu(int fb_w, int fb_h)
             plate("HELP", ImVec2(ImGui::CalcTextSize("HELP").x + 16.0f * u, 26.0f * u), kCyan, kInk);
         }
         if (hr) {
-            ImGui::Dummy(ImVec2(0.0f, 4.0f * u));
+            if (!touch) ImGui::Dummy(ImVec2(0.0f, 4.0f * u));
             ImGui::PushTextWrapPos(0.0f);
             if (graffiti) {
                 /* The row's name lettered in the HUD's yellow, keylined;
