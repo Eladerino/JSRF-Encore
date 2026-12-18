@@ -1478,10 +1478,17 @@ void xbox_guest_cs_report(void)
     if (printed) fflush(stderr);
 }
 
+/* Threads published in g_gcs_wait right now. Kept only under RECOMP_CS_FAST,
+ * so the release path can skip its scan of the wait table when nobody is
+ * queued, which is almost every release. Off, the scan runs as it always
+ * has. */
+static volatile long g_gcs_waiting;
+
 static void bridge_RtlEnterCriticalSection(void)
 {
     uint32_t cs_va = STACK_ARG(0);
     unsigned long me = (unsigned long)GetCurrentThreadId();
+    int fast = xbox_cs_fast_on();
     int w = -1, h;
     { int i;
       for (i = 0; i < GCS_SLOTS; i++)
@@ -1491,9 +1498,13 @@ static void bridge_RtlEnterCriticalSection(void)
           g_gcs_wait[w].site = gcs_caller();
           g_gcs_wait[w].since = (long long)GetTickCount64();
           g_gcs_wait[w].tid = me;      /* published last: it is the flag */
+          if (fast) __atomic_add_fetch(&g_gcs_waiting, 1, __ATOMIC_RELEASE);
       } }
     xbox_RtlEnterCriticalSection(XBOX_TO_NATIVE(cs_va));
-    if (w >= 0) g_gcs_wait[w].tid = 0;
+    if (w >= 0) {
+        g_gcs_wait[w].tid = 0;
+        if (fast) __atomic_sub_fetch(&g_gcs_waiting, 1, __ATOMIC_RELEASE);
+    }
     h = gcs_find(cs_va);
     if (h >= 0) {
         g_gcs[h].owner = me;
@@ -1538,8 +1549,11 @@ static void bridge_RtlLeaveCriticalSection(void)
      * a table that already exists for the lock watchdog; it costs nothing on
      * the uncontended path, which is nearly all of them. */
     { int i, waiting = 0;
-      for (i = 0; i < GCS_SLOTS; i++)
-          if (g_gcs_wait[i].tid && g_gcs_wait[i].cs == cs_va) { waiting = 1; break; }
+      if (!xbox_cs_fast_on()
+          || __atomic_load_n(&g_gcs_waiting, __ATOMIC_ACQUIRE) > 0) {
+          for (i = 0; i < GCS_SLOTS; i++)
+              if (g_gcs_wait[i].tid && g_gcs_wait[i].cs == cs_va) { waiting = 1; break; }
+      }
       /* A yield was not enough: measured over three runs it left one still
        * stuck for 58 seconds. sched_yield only offers the CPU up -- the
        * releasing thread stays runnable and on a machine with spare cores it
@@ -1557,6 +1571,46 @@ static void bridge_RtlLeaveCriticalSection(void)
       else g_cs_free_releases++; }
 
     g_eax = 0;
+}
+
+/* RtlEnterCriticalSection without the guest-lock round trip.
+ *
+ * The dispatcher drops the guest lock across every RtlEnterCriticalSection,
+ * because the call can block and a thread blocked while holding the guest
+ * lock would stop every other guest thread. That is right when the section
+ * is held. It is a waste when it is free, which is nearly always: the
+ * release, and the re-take of a lock every guest thread queues on, cost
+ * more than the section itself, and the re-take is a point where another
+ * guest thread can be handed the guest lock and the caller has to wait for
+ * it to come back. On the console an uncontended acquire is a few
+ * instructions and never reschedules.
+ *
+ * So, under RECOMP_CS_FAST, try the section first while still holding the
+ * guest lock. A try never blocks, so holding the guest lock across it cannot
+ * deadlock. Only when the section is actually held does the call take the
+ * old path: drop the guest lock, block in the full bridge, take it back.
+ *
+ * Fills the same owner record the full bridge does, so the freeze reports
+ * read the same. Returns 1 when the section was taken. */
+static unsigned long g_cs_fast_takes, g_cs_slow_takes;
+
+static int bridge_cs_try_enter_fast(void)
+{
+    uint32_t cs_va = STACK_ARG(0);
+    int h;
+    if (!xbox_cs_try_enter(XBOX_TO_NATIVE(cs_va))) {
+        __atomic_add_fetch(&g_cs_slow_takes, 1, __ATOMIC_RELAXED);
+        return 0;
+    }
+    h = gcs_find(cs_va);
+    if (h >= 0) {
+        g_gcs[h].owner = (unsigned long)GetCurrentThreadId();
+        g_gcs[h].since = (long long)GetTickCount64();
+        g_gcs[h].site  = gcs_caller();
+    }
+    __atomic_add_fetch(&g_cs_fast_takes, 1, __ATOMIC_RELAXED);
+    g_eax = 0;
+    return 1;
 }
 
 /* ── KeQueryPerformanceCounter / Frequency (ordinals 126, 127) ─ */
@@ -7371,6 +7425,11 @@ void xbox_guest_lock_stats(void)
     fprintf(stderr, "        counters cumulative: kernel 126 calls %lu, 127 calls %lu, "
                     "time-critical slice ends %lu, time-critical hand-overs %lu\n",
             g_qpc_calls, g_qpf_calls, g_slice_tc_ends, g_slice_tc_handoffs);
+    if (xbox_cs_fast_on())
+        fprintf(stderr, "        cs_fast cumulative: %lu critical sections taken "
+                        "without dropping the guest lock, %lu found held and "
+                        "taken the slow way\n",
+                g_cs_fast_takes, g_cs_slow_takes);
     g_slice_handoffs = 0;
     g_slice_handoff_timeouts = 0;
     g_slice_held_raised = 0;
@@ -8786,9 +8845,14 @@ static void kernel_thunk_dispatch(void)
         }
         if (blocks && (ordinal == 224 || ordinal == 231) && tc_keeps_lock(ordinal))
             blocks = 0;
-        if (blocks) xbox_guest_lock_release();
-        bridge();
-        if (blocks) xbox_guest_lock_acquire();
+        if (blocks && ordinal == 277 && xbox_cs_fast_on()
+            && bridge_cs_try_enter_fast()) {
+            /* taken without blocking; the guest lock never moved */
+        } else {
+            if (blocks) xbox_guest_lock_release();
+            bridge();
+            if (blocks) xbox_guest_lock_acquire();
+        }
         if (wl) {
             if (waitlog_is_wait(ordinal))
                 waitlog_record(ordinal, wl_obj, wl_caller, wl_caller2,

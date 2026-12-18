@@ -87,6 +87,28 @@ inside a minute), it stands down for the rest of the boot and says
 so. clock_floor=0 turns it off; a lower clock_watch override becomes
 that domain's floor.
 
+## Free critical sections (cs_fast)
+
+Every time the game takes one of its own critical sections, the port
+lets go of the guest lock (the one lock every guest thread runs under)
+in case the section is held, then takes the guest lock back. The 99th
+Street profile put lock and signal code at about 8% of the engine
+thread, higher during the patrol. Nearly every section is free when
+asked for, so that round trip, and any wait for the guest lock to come
+back, is spent for nothing.
+
+cs_fast=1 (off by default) tries the section first while still holding
+the guest lock, and only takes the old path when it is actually held.
+It also finds the section's host lock without taking a table lock, and
+skips the release-time search for waiters when nobody is waiting. Host
+test: `python3 tests/cs_fast/run.py`. The `[LOCK]` summary gains a
+`cs_fast cumulative:` line with how many takes skipped the round trip.
+
+What to watch in a flight: the round trip was also a point where
+another guest thread could get the guest lock. Time slices still hand
+it over, but check audio (the DirectSound thread was once starved by a
+lock convoy), loading screens and New Game for any new stall.
+
 ## Measured state
 
 - Current release (v0.3.0, standing on the v0.2.0 cycle's
