@@ -32,6 +32,7 @@
 // rectangles and the font page's ink-run table (layout facts about
 // the files, in the same spirit as a format header).
 
+#include <vector>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -151,7 +152,12 @@ bool tex_header(const uint8_t *buf, size_t len, uint32_t off, TexInfo &t)
 bool find_texture(const uint8_t *buf, size_t len, const char *path, int want_res, int want_fmt,
                   const uint8_t *&payload)
 {
-    Leaf leaves[1024];
+    /* On the heap: 1024 leaves are 72 KB, more than the whole host
+     * stack of a game thread on Android (64 KB floor), and the menu
+     * loads its skin inside the present, on whichever game thread
+     * presents. On that stack the first open of the menu crashed. */
+    std::vector<Leaf> store(1024);
+    Leaf *leaves = store.data();
     int n = 0;
     walk_rec(buf, len, 0, uint32_t(len), "root", leaves, n, 1024);
     for (int i = 0; i < n; i++) {
