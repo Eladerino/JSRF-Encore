@@ -1946,7 +1946,12 @@ static const DkRow k_dev_rows[] = {
  * order IS the tab order and the opening page (s_page starts at
  * 0); everything else names pages through the enum. */
 enum { PG_DISPLAY, PG_GRAPHICS, PG_CONTROLLER, PG_CHEATS, PG_MUSIC, PG_DEV, PG_INFO, PG_COUNT };
-static const DkPage k_pages[PG_COUNT] = {
+#if defined(XBOXRECOMP_ENCORE_MENU)
+#define DK_PAGES_CONST            /* filtered once for Android, below */
+#else
+#define DK_PAGES_CONST const
+#endif
+static DK_PAGES_CONST DkPage k_pages[PG_COUNT] = {
     [PG_DISPLAY]    = { "DISPLAY",    k_display_rows,    (int)(sizeof k_display_rows / sizeof k_display_rows[0]) },
     [PG_GRAPHICS]   = { "GRAPHICS",   k_graphics_rows,   (int)(sizeof k_graphics_rows / sizeof k_graphics_rows[0]) },
     [PG_CONTROLLER] = { "CONTROLLER", k_controller_rows, (int)(sizeof k_controller_rows / sizeof k_controller_rows[0]) },
@@ -1967,6 +1972,57 @@ static int s_row[PG_COUNT];         /* each page's remembered focus row */
 static volatile int s_warned;       /* the cheat warning, this game session */
 static volatile uint32_t s_buttons; /* the pad latch, from the input thread */
 
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* Android (src/nv2a_dk/gl) draws with GL ES, not Deko3D: rows for the
+ * Switch renderer's own controls are left out, so every row shown
+ * does something there. Whole sections go by their header; single
+ * rows by their label. A section left with no rows goes too. */
+static const char *const k_android_skip_rows[] = {
+    "RENDER SCALE", "AUTO SCALE GPU BUDGET (RESTART)", "SHOW FRAME TIME (MS)",
+    "SHOW DRAWS (DRW/F)", "TEXTURE ANISOTROPY (RESTART)",
+};
+static const char *const k_android_skip_sections[] = {
+    "POST-PROCESSING", "LIVE COMPARE", "DIAGNOSTICS (RESTART)",
+    "ENGINE (RESTART)", "EXECUTOR (RESTART)",
+};
+static int android_in(const char *const *list, int n, const char *label)
+{
+    for (int i = 0; label && i < n; i++)
+        if (!strcmp(list[i], label)) return 1;
+    return 0;
+}
+static void pages_for_android(void)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    for (int p = 0; p < PG_COUNT; p++) {
+        const DkRow *src = k_pages[p].rows;
+        int n = k_pages[p].nrows, k = 0, skip = 0;
+        DkRow *dst = (DkRow *)calloc((size_t)n, sizeof *dst);
+        if (!dst) continue;
+        for (int i = 0; i < n; i++) {
+            if (src[i].kind == R_SECTION) {
+                skip = android_in(k_android_skip_sections,
+                    (int)(sizeof k_android_skip_sections / sizeof *k_android_skip_sections), src[i].label);
+                if (skip) continue;
+                /* drop a header whose rows all went */
+                if (k > 0 && dst[k - 1].kind == R_SECTION) k--;
+                dst[k++] = src[i];
+                continue;
+            }
+            if (skip) continue;
+            if (android_in(k_android_skip_rows,
+                    (int)(sizeof k_android_skip_rows / sizeof *k_android_skip_rows), src[i].label)) continue;
+            dst[k++] = src[i];
+        }
+        if (k > 0 && dst[k - 1].kind == R_SECTION) k--;
+        if (k == 0) { free(dst); continue; }
+        k_pages[p].rows = dst;
+        k_pages[p].nrows = k;
+    }
+}
+#endif
 static const DkRow *page_rows(void) { return k_pages[s_page].rows; }
 static int page_nrows(void) { return k_pages[s_page].nrows; }
 
@@ -2016,6 +2072,9 @@ int xbox_MenuIsOpen(void)
 void xbox_MenuSetOpen(int on)
 {
     if (on) {
+#if defined(XBOXRECOMP_ENCORE_MENU)
+        pages_for_android();
+#endif
         maps_init();
         __atomic_store_n(&s_music_choice, xbox_music_mix_override(), __ATOMIC_RELEASE);
         __atomic_store_n(&s_track_choice, track_get(0), __ATOMIC_RELEASE);
