@@ -1685,7 +1685,7 @@ void nv2a_set_picture(int pic, float screen, int apply);
 /* $XDG_CONFIG_HOME/jsrf-unleashed/settings (or JSRF_SETTINGS_FILE): lines of
  * key=value, shared with the launcher script, which keeps game_dir and
  * scale there. Only the keys this file owns are rewritten. */
-static void sdl_cfg_path(char *buf, size_t n)
+__attribute__((unused)) static void sdl_cfg_path(char *buf, size_t n)
 {
     const char *f = getenv("JSRF_SETTINGS_FILE"), *x = getenv("XDG_CONFIG_HOME"),
                *h = getenv("HOME");
@@ -1701,6 +1701,15 @@ static void sdl_cfg_path(char *buf, size_t n)
     else buf[0] = 0;
 }
 
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* Android: the Encore menu's settings file code (src/nv2a_dk/nv2a_dk_menu.c),
+ * so the window layer and the menu never write the file at the same time
+ * or keep two copies of the same code. */
+int  encore_cfg_get(const char *key, int def);
+void encore_cfg_set(const char *key, int val);
+static int  sdl_cfg_get(const char *key, int def) { return encore_cfg_get(key, def); }
+static void sdl_cfg_set(const char *key, int val) { encore_cfg_set(key, val); }
+#else
 static int sdl_cfg_get(const char *key, int def)
 {
     char path[1024], line[1200];
@@ -1754,6 +1763,7 @@ static void sdl_cfg_set(const char *key, int val)
         rename(tmp, path);
     }
 }
+#endif /* XBOXRECOMP_ENCORE_MENU */
 
 #if defined(__SWITCH__)
 /* On the Switch the launcher reads options.txt before the engine

@@ -447,58 +447,6 @@ Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeMenuTouch(JNIEnv *env, jc
     if (encore_menu_touch) encore_menu_touch(fx, fy, down ? 1 : 0);
 }
 
-/* The phone's own menu panel (EncoreMenu.java, encore_menu_gl.cpp's
- * bridge): it says when it is in charge, sends its taps as actions,
- * and reads the open page as a JSON snapshot when that moves. */
-void  encore_menu_native(int on) __attribute__((weak));
-void  encore_menu_act(int op, int page, int row, int ival, float fval) __attribute__((weak));
-char *encore_menu_state(unsigned *seen) __attribute__((weak));
-
-JNIEXPORT jboolean JNICALL
-Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeAvailable(JNIEnv *env, jclass cls)
-{
-    (void)env; (void)cls;
-    return encore_menu_native && encore_menu_act && encore_menu_state ? JNI_TRUE : JNI_FALSE;
-}
-
-JNIEXPORT void JNICALL
-Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeInCharge(JNIEnv *env, jclass cls, jboolean on)
-{
-    (void)env; (void)cls;
-    if (encore_menu_native) encore_menu_native(on ? 1 : 0);
-}
-
-JNIEXPORT void JNICALL
-Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeAct(JNIEnv *env, jclass cls, jint op, jint page,
-                                                         jint row, jint ival, jfloat fval)
-{
-    (void)env; (void)cls;
-    if (encore_menu_act) encore_menu_act(op, page, row, ival, fval);
-}
-
-static unsigned g_menu_seen;  /* the UI thread's last snapshot serial */
-
-JNIEXPORT jstring JNICALL
-Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeState(JNIEnv *env, jclass cls)
-{
-    char *s;
-    jstring out;
-    (void)cls;
-    if (!encore_menu_state) return NULL;
-    s = encore_menu_state(&g_menu_seen);
-    if (!s) return NULL;
-    out = (*env)->NewStringUTF(env, s);
-    free(s);
-    return out;
-}
-
-JNIEXPORT void JNICALL
-Java_io_github_eladerino_jsrfencore_EncoreMenu_nativeResync(JNIEnv *env, jclass cls)
-{
-    (void)env; (void)cls;
-    g_menu_seen = 0u - 1u;  /* the next read returns the snapshot whatever its serial */
-}
-
 /* A line for the log, from the Java side. */
 JNIEXPORT void JNICALL
 Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeLog(JNIEnv *env, jclass cls, jstring line)

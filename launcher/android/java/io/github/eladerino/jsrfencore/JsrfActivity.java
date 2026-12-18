@@ -6,7 +6,6 @@ import android.hardware.input.InputManager;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.InputDevice;
-import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.widget.RelativeLayout;
@@ -46,14 +45,6 @@ public class JsrfActivity extends SDLActivity
     static native void nativeMenuTouch(float fx, float fy, boolean down);
 
     private TouchPadView mPad;
-    /* The phone's own menu panel (EncoreMenu.java); null in a build
-     * without the Encore menu, which keeps the touch settings dialog. */
-    private EncoreMenu mMenu;
-    /* The stock-widget phone panel (EncoreMenu, 0.2.5) is parked: it lost
-     * the menu's look and its taps never reached the core on the phone.
-     * Encore's own menu draws instead, sized for a finger
-     * (dk_ui_touch_scale), with drag and fling scrolling. */
-    private static final boolean PHONE_PANEL = false;
     private InputManager mInput;
     private String mPadsSaid = "";
 
@@ -79,10 +70,6 @@ public class JsrfActivity extends SDLActivity
         mPad = new TouchPadView(this, this);
         mLayout.addView(mPad, new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (PHONE_PANEL && EncoreMenu.available()) {
-            mMenu = new EncoreMenu(this, mLayout, shown -> { if (mPad != null) mPad.setMenu(shown); });
-            mMenu.start();
-        }
         mInput = (InputManager) getSystemService(INPUT_SERVICE);
         if (mInput != null) mInput.registerInputDeviceListener(this, null);
         updateControls();
@@ -98,7 +85,6 @@ public class JsrfActivity extends SDLActivity
     @Override
     protected void onDestroy() {
         if (mInput != null) mInput.unregisterInputDeviceListener(this);
-        if (mMenu != null) mMenu.stop();
         super.onDestroy();
     }
 
@@ -209,21 +195,8 @@ public class JsrfActivity extends SDLActivity
             onTouchSettings();
             return;
         }
-        if (mMenu != null) {
-            mPad.reset();
-            mMenu.open();
-            return;
-        }
         mPad.setMenu(true);
         nativeMenuOpen(true);
-    }
-
-    /** While the phone's menu panel is up, keys and the controller are its:
-     *  Back steps back, the d-pad moves, A picks, L1 and R1 change page. */
-    @Override
-    public boolean dispatchKeyEvent(KeyEvent e) {
-        if (mMenu != null && mMenu.isShown() && mMenu.onKey(e)) return true;
-        return super.dispatchKeyEvent(e);
     }
 
     /** The app's own settings: the touch controls and camera, the

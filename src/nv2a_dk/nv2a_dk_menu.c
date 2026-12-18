@@ -31,6 +31,7 @@
 #include <math.h>
 #include <time.h>
 #include <dirent.h>   /* the custom-track folder scan */
+#include <pthread.h>  /* one writer at a time for the settings files */
 
 #include "nv2a_dk_menu.h"
 #include "nv2a_dk_ui.h"
@@ -114,7 +115,20 @@ static int cfg_get(const char *key, int def)
     return v;
 }
 
+/* Every write to the settings file and options.txt goes through here,
+ * one at a time: each is read, rewritten to a .tmp and renamed over, so
+ * two writers at once (the menu on the draw thread, the window layer on
+ * Android, which now writes through here too) could each drop the
+ * other's line. */
+static pthread_mutex_t s_file_mu = PTHREAD_MUTEX_INITIALIZER;
+static void file_set_locked(const char *path, const char *key, const char *val, int drop);
 static void file_set(const char *path, const char *key, const char *val, int drop)
+{
+    pthread_mutex_lock(&s_file_mu);
+    file_set_locked(path, key, val, drop);
+    pthread_mutex_unlock(&s_file_mu);
+}
+static void file_set_locked(const char *path, const char *key, const char *val, int drop)
 {
     char tmp[1100], line[1200];
     size_t kl = strlen(key);
@@ -159,6 +173,16 @@ static void cfg_set(const char *key, int val)
     if (!strcmp(key, "now_playing")) s_np_cache = -1;
     if (!strcmp(key, "vsync")) s_vsync_cache = -1;
 }
+
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* Android: the window layer (nv2a_gl.c) reads and writes the settings
+ * file through these, so the app has one copy of the file code and one
+ * writer, and the menu's caches hear about its changes too. */
+int  encore_cfg_get(const char *key, int def);
+void encore_cfg_set(const char *key, int val);
+int  encore_cfg_get(const char *key, int def) { return cfg_get(key, def); }
+void encore_cfg_set(const char *key, int val) { cfg_set(key, val); }
+#endif
 
 /* options.txt: the file beside the settings file. val NULL drops the
  * line (a presence switch turned off, so the launcher will not set it
@@ -435,7 +459,11 @@ static const char *file_renderer_value(intptr_t a, char *buf, size_t n)
 }
 static const char *file_about_value(intptr_t a, char *buf, size_t n)
 { (void)a; snprintf(buf, n,
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    "JSRF ENCORE, A FAN-MADE PORT OF JET SET RADIO FUTURE, HERE ON ANDROID,\n"
+#else
     "JSRF ENCORE, A FAN-MADE PORT OF JET SET RADIO FUTURE TO THE NINTENDO SWITCH,\n"
+#endif
     "BUILT ON JUMATT'S JSRF UNLEASHED.\n"
     "THE RENDERER IS ADAPTED FROM SKEAMMER'S JSRF-NX, WITH THANKS.\n"
     "NOT AFFILIATED WITH SEGA OR NINTENDO."); return buf; }
@@ -574,8 +602,11 @@ static int  ganiso_get(intptr_t a)
         if (v >= atoi(k_aniso_values_g[i])) return i;
     return 0;
 }
+/* One store: the settings file. An aniso= line in options.txt would be
+ * read at start into RECOMP_GL_ANISO and win over it, so a pick here
+ * drops that line. */
 static void ganiso_set(intptr_t a, int i)
-{ (void)a; cfg_set("aniso", i == 0 ? 1 : atoi(k_aniso_values_g[i])); }
+{ (void)a; cfg_set("aniso", i == 0 ? 1 : atoi(k_aniso_values_g[i])); options_set("aniso", NULL); }
 #endif
 static int  fps_get(intptr_t a) { (void)a; return dk_ui_fps_state(); }
 static void fps_set(intptr_t a, int on)

@@ -51,7 +51,9 @@ final class TouchPadView extends View {
     private static final String[] LABEL = { "A", "B", "X", "Y", "R", "L", "●", "○" };
     /* Where each goes among the analog buttons: A B X Y Black White LT RT. */
     private static final int[] ANALOG = { 0, 1, 2, 3, 7, 6, 4, 5 };
-    private static final int STICK = -1, LOOK = -2, RSTICK = -3, P_BACK = 100, P_START = 101, P_GEAR = 102;
+    /* SLID: a finger that started on a button and slid off onto empty
+     * glass; it holds nothing until it slides onto a button again. */
+    private static final int STICK = -1, LOOK = -2, RSTICK = -3, SLID = -4, P_BACK = 100, P_START = 101, P_GEAR = 102;
     /* TOUCH CAMERA: what the right half does when the camera is on the right stick. */
     static final int CAM_SWIPE = 0, CAM_STICK = 1, CAM_OFF = 2;
     private static final String GEAR = "⚙︎";
@@ -497,9 +499,13 @@ final class TouchPadView extends View {
             mRight.move(x, y);
             mRightAtX = x;
             mRightAtY = y;
-        } else if (mOn[i] >= 0 && mOn[i] < COUNT) {
+        } else if (mOn[i] == SLID || (mOn[i] >= 0 && mOn[i] < COUNT)) {
+            /* Onto another button: that one is held. Off every button,
+             * past the held one's own reach: let go, as a real pad's
+             * button does when the thumb leaves it. */
             int k = buttonAt(x, y);
-            if (k >= 0) mOn[i] = k;                 /* slid onto another button */
+            if (k >= 0) mOn[i] = k;
+            else if (mOn[i] != SLID && Math.hypot(x - cx[mOn[i]], y - cy[mOn[i]]) > rad[mOn[i]] * 1.5) mOn[i] = SLID;
         }
     }
 

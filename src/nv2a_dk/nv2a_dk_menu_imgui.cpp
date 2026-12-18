@@ -53,7 +53,9 @@
  * (position in framebuffer pixels, down 1/0) once a frame. */
 extern "C" {
 __attribute__((weak)) void dk_ui_menu_panel(int fb_w, int fb_h, float *x, float *y, float *w, float *h);
-__attribute__((weak)) int  dk_ui_pointer(float *x, float *y, int *down);
+/* Every down, move and up since the last frame, oldest first, in
+ * framebuffer pixels with each one's time in seconds; how many. */
+__attribute__((weak)) int  dk_ui_pointer_events(float *x, float *y, int *down, double *t, int max);
 /* 1 where the menu is a touch screen's side panel (Phantom Tracks'
  * manners: a scrim, tappable tabs, a close button, a footer for a
  * finger); dk_ui_pad_connected says whether a controller is in. */
@@ -377,29 +379,34 @@ float menu_u(int fb_w, int fb_h)
     return fb_h >= 1000 ? 1.5f : 1.0f;
 }
 
-/* The finger as ImGui's mouse (touch source), from the host's
- * pointer hook. A press that moves past a few pixels turns into a
- * drag that scrolls the window it started on, and is then taken
- * away from ImGui so the row under it is not chosen on release. A
- * tap that starts and ends outside the panel, with no list or modal
- * up, shuts the menu, as Phantom Tracks' side panel does. */
+/* The finger as ImGui's mouse (touch source), from the host's queue
+ * of touches: every down, move and up is fed in order, so a tap that
+ * lands and lifts between two frames is still a tap. The list a press
+ * scrolls is the one under that press, hit-tested at the finger (the
+ * hovered window ImGui kept was for the last finger, and after a drag
+ * there was none). A press that moves past a few pixels turns into a
+ * drag that scrolls that list, and is then taken away from ImGui so the
+ * row under it is not chosen on release. A press on a list's scroll
+ * strip (its wide scrollbar) is left to ImGui: the strip's thumb jumps
+ * to the finger and follows it, and no row is ever under it. A tap that
+ * starts and ends outside the panel, with no list or modal up, shuts
+ * the menu, as Phantom Tracks' side panel does. */
 void feed_pointer(ImGuiIO &io)
 {
     static bool was_down, dragging, outside;
     static ImVec2 at_down, last;
+    static double last_t;
     static ImGuiWindow *drag_win;
     /* A fling: the finger's speed at release (px a second, smoothed
      * over the last few moves) carries the list on and dies away, the
      * way a phone's own lists coast. Any new press stops it. */
     static ImGuiWindow *fling_win;
     static float vel, fling;
-    const float dt = io.DeltaTime > 0.0f && io.DeltaTime < 0.1f ? io.DeltaTime : 1.0f / 60.0f;
-    float x = 0.0f, y = 0.0f;
-    int down = 0;
-    if (!dk_ui_pointer || !dk_ui_pointer(&x, &y, &down))
+    if (!dk_ui_pointer_events)
         return;
+    const float dt = io.DeltaTime > 0.0f && io.DeltaTime < 0.1f ? io.DeltaTime : 1.0f / 60.0f;
     const float u = menu_u(int(io.DisplaySize.x), int(io.DisplaySize.y));
-    if (fling_win && !down) {
+    if (fling_win && !was_down) {
         ImGui::SetScrollY(fling_win, fling_win->Scroll.y - fling * dt);
         fling *= std::exp(-4.0f * dt);
         const float y0 = fling_win->Scroll.y;
@@ -407,53 +414,80 @@ void feed_pointer(ImGuiIO &io)
         if (std::fabs(fling) < 30.0f * u || (fling > 0.0f && y0 <= 0.0f) || (fling < 0.0f && y0 >= fling_win->ScrollMax.y))
             fling_win = nullptr;
     }
-    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
-    const ImVec2 p(x, y);
-    if (down && !was_down) {
-        at_down = last = p;
-        dragging = false;
-        fling_win = nullptr;
-        vel = 0.0f;
-        outside = p.x < g_panel_min.x || p.x > g_panel_max.x || p.y < g_panel_min.y || p.y > g_panel_max.y;
-        /* The list under the finger: the hovered window, or the
-         * first one up its parents that scrolls (a row's own frame
-         * can be the hovered one). */
-        drag_win = ImGui::GetCurrentContext()->HoveredWindow;
-        while (drag_win && drag_win->ScrollMax.y <= 0.0f && (drag_win->Flags & ImGuiWindowFlags_ChildWindow))
-            drag_win = drag_win->ParentWindow;
-        io.AddMousePosEvent(x, y);
-        io.AddMouseButtonEvent(0, true);
-    } else if (down) {
-        if (!dragging && std::fabs(p.y - at_down.y) > 10.0f * u && drag_win && drag_win->ScrollMax.y > 0.0f) {
-            dragging = true;
-            /* Off the panel and up: nothing is chosen on release. */
-            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
-            io.AddMouseButtonEvent(0, false);
+    float xs[64], ys[64];
+    int ds[64];
+    double ts[64];
+    const int n = dk_ui_pointer_events(xs, ys, ds, ts, 64);
+    if (n > 0)
+        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+    /* A frame's drag moves add up and are applied once: SetScrollY
+     * takes hold at the list's next Begin, so a second call in the
+     * same frame would overwrite the first. */
+    ImGuiWindow *pend_win = nullptr;
+    float pend_dy = 0.0f;
+    for (int i = 0; i < n; i++) {
+        const ImVec2 p(xs[i], ys[i]);
+        const bool down = ds[i] != 0;
+        if (down && !was_down) {
+            at_down = last = p;
+            last_t = ts[i];
+            dragging = false;
+            fling_win = nullptr;
+            vel = 0.0f;
+            outside = p.x < g_panel_min.x || p.x > g_panel_max.x || p.y < g_panel_min.y || p.y > g_panel_max.y;
+            /* The list under this finger: the window hit at the
+             * finger, or the first one up its parents that scrolls (a
+             * row's own frame can be the one hit). On a list's scroll
+             * strip, the press is the strip's. */
+            ImGuiWindow *hit = nullptr;
+            ImGui::FindHoveredWindowEx(p, true, &hit, nullptr);
+            drag_win = hit;
+            while (drag_win && drag_win->ScrollMax.y <= 0.0f && (drag_win->Flags & ImGuiWindowFlags_ChildWindow))
+                drag_win = drag_win->ParentWindow;
+            if (drag_win && drag_win->ScrollbarY && ImGui::GetWindowScrollbarRect(drag_win, ImGuiAxis_Y).Contains(p))
+                drag_win = nullptr;
+            io.AddMousePosEvent(p.x, p.y);
+            io.AddMouseButtonEvent(0, true);
+        } else if (down) {
+            if (!dragging && std::fabs(p.y - at_down.y) > 10.0f * u && drag_win && drag_win->ScrollMax.y > 0.0f) {
+                dragging = true;
+                /* Off the panel and up: nothing is chosen on release. */
+                io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+                io.AddMouseButtonEvent(0, false);
+            }
+            if (dragging) {
+                const float dy = p.y - last.y;
+                pend_win = drag_win;
+                pend_dy += dy;
+                const double edt = ts[i] - last_t;
+                if (edt > 0.001)
+                    vel = vel * 0.6f + float(dy / edt) * 0.4f;
+            } else {
+                io.AddMousePosEvent(p.x, p.y);
+            }
+            last = p;
+            last_t = ts[i];
+        } else if (was_down) {
+            if (!dragging) {
+                io.AddMousePosEvent(p.x, p.y);
+                io.AddMouseButtonEvent(0, false);
+                const bool out_now = p.x < g_panel_min.x || p.x > g_panel_max.x || p.y < g_panel_min.y || p.y > g_panel_max.y;
+                if (outside && out_now && g_choice_row < 0 && dk_menu_modal_action() == DK_ACT_NONE
+                    && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+                    xbox_MenuSetOpen(0);
+            } else if (ts[i] - last_t < 0.08 && std::fabs(vel) > 120.0f * u) {
+                /* Lifted while still moving (a finger that stopped
+                 * before lifting leaves the list where it is). */
+                fling_win = drag_win;
+                fling = vel > 6000.0f * u ? 6000.0f * u : vel < -6000.0f * u ? -6000.0f * u : vel;
+            }
+            dragging = false;
+            drag_win = nullptr;
         }
-        if (dragging) {
-            const float dy = p.y - last.y;
-            ImGui::SetScrollY(drag_win, drag_win->Scroll.y - dy);
-            vel = vel * 0.6f + (dy / dt) * 0.4f;
-        } else {
-            io.AddMousePosEvent(x, y);
-        }
-        last = p;
-    } else if (was_down) {
-        if (!dragging) {
-            io.AddMousePosEvent(x, y);
-            io.AddMouseButtonEvent(0, false);
-            const bool out_now = p.x < g_panel_min.x || p.x > g_panel_max.x || p.y < g_panel_min.y || p.y > g_panel_max.y;
-            if (outside && out_now && g_choice_row < 0 && dk_menu_modal_action() == DK_ACT_NONE
-                && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
-                xbox_MenuSetOpen(0);
-        } else if (std::fabs(vel) > 120.0f * u) {
-            fling_win = drag_win;
-            fling = vel > 6000.0f * u ? 6000.0f * u : vel < -6000.0f * u ? -6000.0f * u : vel;
-        }
-        dragging = false;
-        drag_win = nullptr;
+        was_down = down;
     }
-    was_down = down != 0;
+    if (pend_win && pend_dy != 0.0f)
+        ImGui::SetScrollY(pend_win, pend_win->Scroll.y - pend_dy);
 }
 
 bool plate(const char *label, ImVec2 size, ImVec4 bg, ImVec4 fg)
@@ -929,8 +963,12 @@ void build_menu(int fb_w, int fb_h)
     g_panel_min = ImVec2(px, py);
     g_panel_max = ImVec2(px + pw, py + ph);
     const bool touch = touch_overlay();
-    /* A finger grabs a wider scrollbar; the pad screen keeps its own. */
-    ImGui::GetStyle().ScrollbarSize = touch ? 7.0f * u : 12.0f;
+    /* Touch: each list's scrollbar is its scroll strip, wide enough
+     * for a thumb (about 9 mm on a phone), and a press anywhere on it
+     * puts the list there rather than paging; the pad screen keeps its
+     * own thin bar. */
+    ImGui::GetStyle().ScrollbarSize = touch ? 24.0f * u : 12.0f;
+    ImGui::GetIO().ConfigScrollbarScrollByPage = !touch;
     /* A touch panel's close button sits at the header's right end,
      * clear of the frame's cut corner, with SETTINGS and the frame's
      * bar marks moved in beside it (Phantom Tracks' header has its

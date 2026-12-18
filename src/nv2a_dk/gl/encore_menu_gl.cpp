@@ -14,11 +14,11 @@
  *     (dk_ui_menu_panel), the way Phantom Tracks' Android menu sits.
  *   - Input: the pad reaches the core through xinput_device.c, as on the
  *     Switch; the finger comes from the activity (encore_menu_touch) and
- *     is handed to the front-end once a frame (dk_ui_pointer).
+ *     is queued, every down, move and up, for the front-end (dk_ui_pointer_events).
  *   - Renderer settings the GL renderer has no counterpart for (the
- *     Switch's post pass, its resolution scale and its GPU diagnostics)
- *     answer "off" and ignore requests; dk_ui_has() lets the core hide
- *     their rows.
+ *     Switch's dynamic scale and its GPU diagnostics) answer "off" and
+ *     ignore requests; Android leaves their rows out by name
+ *     (nv2a_dk_menu.c, pages_for_android).
  */
 #include <atomic>
 #include <cstdio>
@@ -64,8 +64,15 @@ char g_dir[1024];
 
 /* The finger: fractions of the screen, packed so a reader sees one
  * consistent sample. */
-std::atomic<float> g_tx{0.0f}, g_ty{0.0f};
-std::atomic<int> g_tdown{0}, g_tseen{0};
+/* The finger, as a queue of every down, move and up the activity saw,
+ * in order and timed, drained by the menu at the top of each frame. A
+ * single "where is it now" sample lost any tap that went down and up
+ * between two frames. Moves next to each other are merged (only the
+ * last matters between a down and an up); 256 is far more than a frame
+ * ever gathers. */
+struct TouchEv { float x, y; int down; double t; };
+std::mutex g_tmu;
+std::vector<TouchEv> g_tq;
 
 }  // namespace
 
@@ -104,243 +111,6 @@ void dk_imgui_render(ImDrawData *d, int, int)
     ImGui_ImplOpenGL3_RenderDrawData(d);
 }
 
-
-/* ── The phone's own menu (EncoreMenu.java) ─────────────────────────────
- * On a phone the menu is a native Android panel, the way Phantom
- * Tracks' Android build has its own touch menu beside the same
- * functions every other build has. The panel draws and scrolls with
- * Android's own views; this bridge is its whole view of the core:
- *   - a snapshot of the open page (tabs, rows, values, the dialog),
- *     written here on the thread that owns the core, read by the UI
- *     thread when its serial moves;
- *   - a queue of the panel's actions, drained here before the next
- *     snapshot, so every get/set/run stays on the core's thread.
- * Row rules are the ImGui front-end's: the same enabled() gates, the
- * same staged music picks (a list pick commits, left/right stages),
- * the same map and teleport gates, the same dialogs. */
-namespace nm {
-
-enum { OP_PAGE = 1, OP_CHECK, OP_CHOOSE, OP_RUN, OP_SLIDE, OP_MODAL, OP_CLOSE, OP_STEP };
-struct Act { int op, page, row, ival; float fval; };
-
-std::mutex mu;
-std::string text;           // the last snapshot, JSON
-unsigned serial = 0;        // moves when text changes
-std::vector<Act> queue;
-std::atomic<int> active{0}; // the phone's panel is in charge of the open menu
-
-void esc(std::string &o, const char *v)
-{
-    o += '"';
-    for (const unsigned char *p = (const unsigned char *)(v ? v : ""); *p; p++) {
-        unsigned char c = *p;
-        if (c == '"' || c == '\\') { o += '\\'; o += char(c); }
-        else if (c == '\n') o += "\\n";
-        else if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
-        else o += char(c);
-    }
-    o += '"';
-}
-
-bool row_enabled(const DkRow *r)
-{
-    const unsigned f = dk_menu_row_flags(r);
-    if (f & DK_ROW_F_TPGATE) return dk_menu_tp_ready() != 0;
-    if (f & DK_ROW_F_MAP) return dk_menu_map_avail() != 0;
-    return r->enabled ? r->enabled(r->arg) != 0 : true;
-}
-
-int staged(const DkRow *r)
-{
-    const unsigned f = dk_menu_row_flags(r);
-    return f & DK_ROW_F_MUSIC ? dk_menu_music_stage()
-         : f & DK_ROW_F_TRACK ? dk_menu_track_stage()
-         : f & DK_ROW_F_CUSTOM ? dk_menu_custom_stage()
-         : f & DK_ROW_F_DISTRICT ? dk_menu_district_stage(r)
-         : r->get(r->arg);
-}
-
-/* A row "takes hold from the next start" on its own flag or its
- * section's (the ImGui front-end's rule). */
-bool next_start(const DkRow *rows, int i)
-{
-    if (rows[i].flags & DK_ROW_F_NEXTSTART) return true;
-    for (int j = i - 1; j >= 0; j--)
-        if (rows[j].kind == DK_R_SECTION) return (rows[j].flags & DK_ROW_F_NEXTSTART) != 0;
-    return false;
-}
-
-void apply(const Act &a)
-{
-    if (a.op == OP_CLOSE) { xbox_MenuSetOpen(0); return; }
-    if (a.op == OP_MODAL) {
-        if (dk_menu_modal_action() == DK_ACT_NONE) return;
-        if (a.ival) dk_menu_modal_confirm(); else dk_menu_modal_cancel();
-        return;
-    }
-    int np = 0;
-    const DkPage *pages = dk_menu_pages(&np);
-    if (a.op == OP_PAGE) {
-        if (a.page >= 0 && a.page < np && dk_menu_modal_action() == DK_ACT_NONE) dk_menu_set_page(a.page);
-        return;
-    }
-    /* A row action names the page it was tapped on; a page that has
-     * since moved (a dialog, the pad) drops it rather than act on a
-     * different row. */
-    if (a.page != dk_menu_page() || a.page < 0 || a.page >= np) return;
-    if (dk_menu_modal_action() != DK_ACT_NONE) return;
-    const DkPage &pg = pages[a.page];
-    if (a.row < 0 || a.row >= pg.nrows) return;
-    const DkRow *r = &pg.rows[a.row];
-    if (!row_enabled(r)) return;
-    dk_menu_set_focus_row(a.row);
-    switch (a.op) {
-    case OP_CHECK:
-        if (r->kind == DK_R_CHECK && r->set) r->set(r->arg, a.ival ? 1 : 0);
-        break;
-    case OP_CHOOSE: {
-        const int nc = dk_menu_row_nchoices(r);
-        if (r->kind == DK_R_CHOICE && r->set && a.ival >= 0 && a.ival < nc) r->set(r->arg, a.ival);
-        break;
-    }
-    case OP_STEP: {
-        if (r->kind != DK_R_CHOICE) break;
-        const unsigned f = dk_menu_row_flags(r);
-        const int d = a.ival < 0 ? -1 : +1;
-        const int nc = dk_menu_row_nchoices(r);
-        if (f & DK_ROW_F_MUSIC) dk_menu_music_stage_step(r, d);
-        else if (f & DK_ROW_F_TRACK) dk_menu_track_stage_step(r, d);
-        else if (f & DK_ROW_F_CUSTOM) dk_menu_custom_stage_step(r, d);
-        else if (f & DK_ROW_F_DISTRICT) dk_menu_district_stage_step(r, d);
-        else if (!(f & DK_ROW_F_MAP) && nc > 0 && r->set)
-            r->set(r->arg, (r->get(r->arg) + nc + d) % nc);
-        break;
-    }
-    case OP_RUN:
-        if (r->kind == DK_R_BUTTON && r->run) r->run(r->arg);
-        break;
-    case OP_SLIDE:
-        if (r->kind == DK_R_SLIDER && r->getf && r->setf) r->setf(r->arg, r->getf(r->arg) + a.fval);
-        break;
-    default:
-        break;
-    }
-}
-
-/* The open page as JSON: {"open","page","pages":[..],"rows":[..],"modal"}. */
-void snapshot(std::string &o)
-{
-    int np = 0;
-    const DkPage *pages = dk_menu_pages(&np);
-    const int p = dk_menu_page();
-    char buf[256];
-    o.clear();
-    if (!xbox_MenuIsOpen()) { o = "{\"open\":0}"; return; }
-    o += "{\"open\":1";
-    o += ",\"page\":" + std::to_string(p) + ",\"pages\":[";
-    for (int i = 0; i < np; i++) {
-        if (i) o += ',';
-        esc(o, pages[i].name);
-    }
-    o += "],\"rows\":[";
-    if (p >= 0 && p < np) {
-        const DkPage &pg = pages[p];
-        bool first = true;
-        for (int i = 0; i < pg.nrows; i++) {
-            const DkRow *r = &pg.rows[i];
-            const bool en = r->kind == DK_R_SECTION ? true : row_enabled(r);
-            /* An INFO row whose enabled() says no is a warning that is
-             * not there (the ImGui front-end draws nothing for it). */
-            if (r->kind == DK_R_INFO && !en) continue;
-            if (!first) o += ',';
-            first = false;
-            o += "{\"i\":" + std::to_string(i) + ",\"k\":" + std::to_string(r->kind) + ",\"l\":";
-            esc(o, r->label);
-            if (r->tip && *r->tip) { o += ",\"t\":"; esc(o, r->tip); }
-            o += en ? ",\"e\":1" : ",\"e\":0";
-            if (r->kind != DK_R_SECTION && next_start(pg.rows, i)) o += ",\"ns\":1";
-            switch (r->kind) {
-            case DK_R_CHECK:
-                o += ",\"v\":" + std::to_string(r->get && r->get(r->arg) ? 1 : 0);
-                break;
-            case DK_R_CHOICE: {
-                const int nc = dk_menu_row_nchoices(r);
-                const int cur = r->get ? r->get(r->arg) : 0;
-                o += ",\"v\":" + std::to_string(cur) + ",\"s\":" + std::to_string(staged(r)) + ",\"c\":[";
-                for (int j = 0; j < nc; j++) {
-                    if (j) o += ',';
-                    esc(o, r->choices[j]);
-                }
-                o += "]";
-                if (dk_menu_row_flags(r) & DK_ROW_F_MAP) o += ",\"map\":1";
-                break;
-            }
-            case DK_R_SLIDER:
-                snprintf(buf, sizeof buf, "%.0f", r->getf ? double(r->getf(r->arg)) : 0.0);
-                o += ",\"f\":";
-                o += buf;
-                break;
-            default:
-                break;
-            }
-            if (r->kind != DK_R_CHOICE && r->kind != DK_R_CHECK && r->value) {
-                const char *v = r->value(r->arg, buf, sizeof buf);
-                o += ",\"x\":";
-                esc(o, v);
-            }
-            o += '}';
-        }
-    }
-    o += "],\"modal\":";
-    const int act = dk_menu_modal_action();
-    if (act == DK_ACT_NONE) o += "null";
-    else {
-        o += "{\"a\":" + std::to_string(act) + ",\"t\":";
-        esc(o, dk_menu_modal_title());
-        o += ",\"b\":";
-        esc(o, dk_menu_modal_body());
-        o += '}';
-    }
-    o += '}';
-}
-
-/* Once a frame on the core's thread while the panel is in charge. */
-void tick(void)
-{
-    std::vector<Act> todo;
-    {
-        std::lock_guard<std::mutex> lk(mu);
-        todo.swap(queue);
-    }
-    for (const Act &a : todo) apply(a);
-    static std::string scratch;
-    snapshot(scratch);
-    std::lock_guard<std::mutex> lk(mu);
-    if (scratch != text) {
-        text = scratch;
-        serial++;
-    }
-}
-
-}  // namespace nm
-
-extern "C" void encore_menu_native(int on) { nm::active.store(on ? 1 : 0, std::memory_order_release); }
-
-extern "C" void encore_menu_act(int op, int page, int row, int ival, float fval)
-{
-    std::lock_guard<std::mutex> lk(nm::mu);
-    if (nm::queue.size() < 64) nm::queue.push_back(nm::Act{op, page, row, ival, fval});
-}
-
-/* The snapshot if it moved past *seen (and *seen moved with it), else
- * an empty string. The caller frees the copy. */
-extern "C" char *encore_menu_state(unsigned *seen)
-{
-    std::lock_guard<std::mutex> lk(nm::mu);
-    if (nm::serial == *seen || nm::text.empty()) return nullptr;
-    *seen = nm::serial;
-    return strdup(nm::text.c_str());
-}
 
 /* ── Host hooks for the front-end (weak there) ─────────────────────── */
 
@@ -405,21 +175,34 @@ extern "C" float dk_ui_touch_scale(int fb_w, int fb_h)
 static std::atomic<int> g_pad_seen{0};
 extern "C" int dk_ui_pad_connected(void) { return g_pad_seen.load(std::memory_order_relaxed); }
 
-extern "C" int dk_ui_pointer(float *x, float *y, int *down)
+/* The menu's side of the queue: up to max events, oldest first, in
+ * framebuffer pixels with their time in seconds; how many were taken. */
+extern "C" int dk_ui_pointer_events(float *x, float *y, int *down, double *t, int max)
 {
-    if (!g_tseen.load(std::memory_order_acquire)) return 0;
-    *x = g_tx.load(std::memory_order_relaxed) * float(g_fb_w.load());
-    *y = g_ty.load(std::memory_order_relaxed) * float(g_fb_h.load());
-    *down = g_tdown.load(std::memory_order_acquire);
-    return 1;
+    std::lock_guard<std::mutex> lk(g_tmu);
+    const int n = int(g_tq.size()) < max ? int(g_tq.size()) : max;
+    const float w = float(g_fb_w.load()), h = float(g_fb_h.load());
+    for (int i = 0; i < n; i++) {
+        x[i] = g_tq[i].x * w;
+        y[i] = g_tq[i].y * h;
+        down[i] = g_tq[i].down;
+        t[i] = g_tq[i].t;
+    }
+    g_tq.erase(g_tq.begin(), g_tq.begin() + n);
+    return n;
 }
 
 extern "C" void encore_menu_touch(float fx, float fy, int down)
 {
-    g_tx.store(fx, std::memory_order_relaxed);
-    g_ty.store(fy, std::memory_order_relaxed);
-    g_tdown.store(down ? 1 : 0, std::memory_order_release);
-    g_tseen.store(1, std::memory_order_release);
+    const double t = double(SDL_GetPerformanceCounter()) / double(SDL_GetPerformanceFrequency());
+    std::lock_guard<std::mutex> lk(g_tmu);
+    /* A move after a move: keep only the newer one. */
+    if (down && g_tq.size() >= 2 && g_tq.back().down && g_tq[g_tq.size() - 2].down) {
+        g_tq.back() = TouchEv{fx, fy, 1, t};
+        return;
+    }
+    if (g_tq.size() >= 256) g_tq.erase(g_tq.begin());
+    g_tq.push_back(TouchEv{fx, fy, down ? 1 : 0, t});
 }
 
 extern "C" void encore_menu_set_pic_rect(int x, int y, int w, int h)
@@ -437,17 +220,6 @@ void dk_ui_pic_rect(int *r)
 {
     if (g_pic[2] > 0 && g_pic[3] > 0) { memcpy(r, g_pic, sizeof g_pic); return; }
     r[0] = 0; r[1] = 0; r[2] = g_fb_w.load(); r[3] = g_fb_h.load();
-}
-
-/* Features this host has: the core hides the rows of the rest. */
-int dk_ui_has(const char *what)
-{
-    static const char *const k_no[] = {
-        "scale", "post", "aniso", "gpu_diag", "clock_floor", nullptr
-    };
-    for (int i = 0; k_no[i]; i++)
-        if (!strcmp(what, k_no[i])) return 0;
-    return 1;
 }
 
 int         dk_ui_scale_choice(void) { return 0; }
@@ -921,12 +693,6 @@ void xbox_MenuDraw(void)
     g_frames.fetch_add(1);
     corner_tick();
     post::present(w, h);
-    if (nm::active.load(std::memory_order_acquire) && xbox_MenuIsOpen()) {
-        /* The phone's panel draws the menu; the core still runs here. */
-        nm::tick();
-        return;
-    }
-    if (nm::active.load(std::memory_order_acquire)) nm::tick();  // the closed state, once it changes
     nv2a_dk_menu_draw();
 }
 
