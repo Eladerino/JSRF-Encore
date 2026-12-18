@@ -60,12 +60,28 @@ std::atomic<int> g_tdown{0}, g_tseen{0};
 
 /* ── The front-end's backend (nv2a_dk_imgui_dk.h on the Switch) ─────── */
 
+static bool g_gl_ready = false;  // the backend's shader and buffers exist
+
 bool dk_imgui_backend_init(void)
 {
     if (!ImGui_ImplOpenGL3_Init("#version 300 es")) {
         fprintf(stderr, "[MENU] Encore menu: the OpenGL ES backend did not start\n");
         return false;
     }
+    /* The backend makes its shader and its vertex and index buffers
+     * in ImGui_ImplOpenGL3_NewFrame, which this menu never calls (the
+     * shared front-end has no backend NewFrame hook, deko3d needs
+     * none). Without them every draw ran with buffer 0 bound, so the
+     * GLES driver read ImGui's index offsets as client pointers and
+     * crashed on the first menu frame. Make them here, on the thread
+     * and context that draws the menu, and keep the menu shut if they
+     * cannot be made. */
+    if (!ImGui_ImplOpenGL3_CreateDeviceObjects()) {
+        fprintf(stderr, "[MENU] Encore menu: the OpenGL ES shader or buffers could not be made; menu off\n");
+        ImGui_ImplOpenGL3_Shutdown();
+        return false;
+    }
+    g_gl_ready = true;
     ImGui::GetIO().BackendPlatformName = "jsrf_android";
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
     return true;
@@ -73,6 +89,7 @@ bool dk_imgui_backend_init(void)
 
 void dk_imgui_render(ImDrawData *d, int, int)
 {
+    if (!g_gl_ready) return;
     ImGui_ImplOpenGL3_RenderDrawData(d);
 }
 
