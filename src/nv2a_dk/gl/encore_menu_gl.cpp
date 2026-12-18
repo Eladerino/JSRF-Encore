@@ -37,6 +37,7 @@ extern "C" {
 
 extern "C" {
 void nv2a_dk_menu_draw(void);
+void dk_imgui_menu_back(void);
 void xbox_music_mix_select(int mix) __attribute__((weak));
 int  nv_window_pref_show_fps(void) __attribute__((weak));
 }
@@ -77,20 +78,34 @@ void dk_imgui_render(ImDrawData *d, int, int)
 
 /* ── Host hooks for the front-end (weak there) ─────────────────────── */
 
+static std::atomic<int> g_want_back{0};  // the phone's Back, for the draw thread
+
 extern "C" void dk_ui_menu_panel(int fb_w, int fb_h, float *x, float *y, float *w, float *h)
 {
-    /* The right side of a landscape screen: about 56% of the width,
-     * the full height less a margin, the game visible on the left.
-     * A portrait screen (or a very narrow one) keeps the centred panel. */
-    if (fb_w <= fb_h) return;
-    const float m = fb_h * 0.04f;
-    *w = fb_w * 0.56f;
-    if (*w < fb_h * 0.95f) *w = fb_h * 0.95f;
-    if (*w > fb_w - 2.0f * m) *w = fb_w - 2.0f * m;
-    *h = fb_h - 2.0f * m;
-    *x = fb_w - *w - m;
-    *y = m;
+    /* Phantom Tracks' side panel: flush to the right edge, the full
+     * height, a little over half the width (58%, never narrower than
+     * the menu's own layout needs), the game left of it under a
+     * scrim. Upright, the panel takes the whole screen. */
+    if (fb_w <= fb_h) {
+        *x = 0.0f; *y = 0.0f; *w = float(fb_w); *h = float(fb_h);
+        return;
+    }
+    float pw = fb_w * 0.58f;
+    if (pw < fb_h * 0.95f) pw = fb_h * 0.95f;
+    if (pw > float(fb_w)) pw = float(fb_w);
+    *w = pw;
+    *h = float(fb_h);
+    *x = float(fb_w) - pw;
+    *y = 0.0f;
 }
+
+/* The touch panel's manners (Phantom Tracks' GameMenu): a scrim over
+ * the game, tabs and a close button that answer a tap, a footer that
+ * talks to a finger, not a pad, while no controller is connected. */
+extern "C" int dk_ui_touch_overlay(void) { return 1; }
+
+static std::atomic<int> g_pad_seen{0};
+extern "C" int dk_ui_pad_connected(void) { return g_pad_seen.load(std::memory_order_relaxed); }
 
 extern "C" int dk_ui_pointer(float *x, float *y, int *down)
 {
@@ -215,8 +230,12 @@ int xbox_MenuEvent(const SDL_Event *ev)
     /* The phone's Back: opens the menu in game, shuts it when open. */
     if ((ev->type == SDL_KEYDOWN || ev->type == SDL_KEYUP)
         && (ev->key.keysym.scancode == SDL_SCANCODE_AC_BACK || ev->key.keysym.sym == SDLK_AC_BACK)) {
+        /* Handed to the thread that draws the menu (it owns the
+         * menu's state), where it opens a closed menu and otherwise
+         * steps back: a choice list first, then a dialog, then the
+         * menu itself, as Phantom Tracks' back() does. */
         if (ev->type == SDL_KEYDOWN && !ev->key.repeat)
-            xbox_MenuSetOpen(!xbox_MenuIsOpen());
+            g_want_back.store(1, std::memory_order_release);
         return 1;
     }
     /* While it is open, the keyboard is the menu's. */
@@ -232,11 +251,28 @@ void xbox_MenuFrame(void) {}
  * since opening scans the custom tracks and seeds the pages. */
 static std::atomic<int> g_want_open{-1};
 void encore_menu_request_open(int on) { g_want_open.store(on ? 1 : 0, std::memory_order_release); }
+/* The pad's menu button (xinput_device.c's menu_button_tick, polled on
+ * the game's thread): a toggle, applied here like the gear's. */
+static std::atomic<int> g_want_toggle{0};
+void encore_menu_request_toggle(void) { g_want_toggle.store(1, std::memory_order_release); }
 
 void xbox_MenuDraw(void)
 {
     int want = g_want_open.exchange(-1, std::memory_order_acq_rel);
     if (want >= 0 && want != xbox_MenuIsOpen()) xbox_MenuSetOpen(want);
+    if (g_want_toggle.exchange(0, std::memory_order_acq_rel)) xbox_MenuSetOpen(!xbox_MenuIsOpen());
+    if (g_want_back.exchange(0, std::memory_order_acq_rel)) {
+        if (!xbox_MenuIsOpen()) xbox_MenuSetOpen(1);
+        else dk_imgui_menu_back();
+    }
+    /* Whether a controller is in, for the footer; looked at twice a
+     * second, not every frame. */
+    if ((g_frames.load() & 31u) == 0) {
+        int pad = 0;
+        for (int i = 0, n = SDL_NumJoysticks(); i < n && !pad; i++)
+            pad = SDL_IsGameController(i) ? 1 : 0;
+        g_pad_seen.store(pad, std::memory_order_relaxed);
+    }
     int w = 0, h = 0;
     if (g_win) SDL_GL_GetDrawableSize(g_win, &w, &h);
     if (w <= 0 || h <= 0) return;

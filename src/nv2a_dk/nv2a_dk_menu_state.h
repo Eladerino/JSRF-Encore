@@ -60,6 +60,7 @@ enum {
 const DkPage *dk_menu_pages(int *count);
 int  dk_menu_page(void);
 void dk_menu_set_page(int p);
+unsigned dk_menu_open_serial(void);
 int  dk_menu_focus_row(void);          /* the page's remembered focus row */
 void dk_menu_set_focus_row(int row);
 int  dk_menu_row_nchoices(const DkRow *r);
@@ -89,6 +90,7 @@ int  dk_menu_look(void);
  * into the renderer's command buffer. Renderer thread, called from
  * nv2a_dk_menu_draw() while the menu is open. */
 void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h);
+void dk_imgui_menu_back(void);
 
 /* The NOW PLAYING banner's frame, for when the menu is shut: runs
  * a front-end frame holding only the banner. Self-gating: with no

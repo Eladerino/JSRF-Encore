@@ -54,6 +54,11 @@
 extern "C" {
 __attribute__((weak)) void dk_ui_menu_panel(int fb_w, int fb_h, float *x, float *y, float *w, float *h);
 __attribute__((weak)) int  dk_ui_pointer(float *x, float *y, int *down);
+/* 1 where the menu is a touch screen's side panel (Phantom Tracks'
+ * manners: a scrim, tappable tabs, a close button, a footer for a
+ * finger); dk_ui_pad_connected says whether a controller is in. */
+__attribute__((weak)) int  dk_ui_touch_overlay(void);
+__attribute__((weak)) int  dk_ui_pad_connected(void);
 }
 
 namespace {
@@ -415,17 +420,25 @@ void feed_pointer(ImGuiIO &io)
     was_down = down != 0;
 }
 
-void plate(const char *label, ImVec2 size, ImVec4 bg, ImVec4 fg)
+bool plate(const char *label, ImVec2 size, ImVec4 bg, ImVec4 fg)
 {
     ImGui::PushStyleColor(ImGuiCol_Button, bg);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, bg);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, bg);
     ImGui::PushStyleColor(ImGuiCol_Text, fg);
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-    ImGui::Button(label, size);
+    const bool hit = ImGui::Button(label, size);
     ImGui::PopItemFlag();
     ImGui::PopStyleColor(4);
+    return hit;  /* only ever a tap: the pad cannot land on a plate */
 }
+
+bool touch_overlay() { return dk_ui_touch_overlay && dk_ui_touch_overlay(); }
+
+/* The phone's Back, handed over by the host and applied at the top of
+ * the next frame: a choice list shuts first, then a dialog is
+ * cancelled, then the menu closes. */
+bool g_back_pending = false;
 
 /* ── The GRAFFITI look (MENU LOOK on the Display page) ──
  * The approved proposal's layout, drawn in the Remade HUD's own
@@ -879,6 +892,21 @@ void build_menu(int fb_w, int fb_h)
     if (dk_ui_menu_panel) dk_ui_menu_panel(fb_w, fb_h, &px, &py, &pw, &ph);
     g_panel_min = ImVec2(px, py);
     g_panel_max = ImVec2(px + pw, py + ph);
+    const bool touch = touch_overlay();
+    /* A touch panel's close button sits at the header's right end,
+     * clear of the frame's cut corner, with SETTINGS and the frame's
+     * bar marks moved in beside it (Phantom Tracks' header has its
+     * close button in the same place). */
+    const float close_sz = touch ? 40.0f * u : 0.0f;
+    const float close_inset = touch ? 14.0f * u : 0.0f;  /* the cut corner's reach */
+    const float close_room = touch ? close_sz + close_inset + 14.0f * u : 0.0f;
+    if (touch) {
+        /* Phantom Tracks' scrim: the game dimmed behind the panel,
+         * under every window, so the panel reads as on top and a tap
+         * out on the dim shuts it. */
+        ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(float(fb_w), float(fb_h)),
+                                                      IM_COL32(0, 0, 0, 0x61));
+    }
     ImGui::SetNextWindowPos(ImVec2(px, py), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Always);
     /* GRAFFITI v4: ImGui's own field (the skin's teal, rounded) is
@@ -913,7 +941,7 @@ void build_menu(int fb_w, int fb_h)
         hk_shape(wdl, fr, n, 2.5f * u, kHkFrameT, kHkFrameB);
         for (int i = 0; i < 3; i++) {
             ImVec2 q[4];
-            hk_para(q, wp.x + ws.x - (64.0f - i * 7.0f) * u, wp.y + 8.0f * u, 3.4f * u, 12.0f * u, 3.6f * u);
+            hk_para(q, wp.x + ws.x - (64.0f - i * 7.0f) * u - close_room, wp.y + 8.0f * u, 3.4f * u, 12.0f * u, 3.6f * u);
             wdl->AddConvexPolyFilled(q, 4, u32(kHkWhite));
         }
         wdl->PopClipRect();
@@ -921,8 +949,12 @@ void build_menu(int fb_w, int fb_h)
 
     /* ── Header: the title and SETTINGS ── */
     float title_x = ImGui::GetCursorScreenPos().x;  /* where GRAFFITI's stripe starts */
+    ImVec2 close_at(0.0f, 0.0f);
     {
         float y0 = ImGui::GetCursorPosY();
+        close_at = ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
+                              - close_sz - close_inset,
+                          ImGui::GetCursorScreenPos().y + 2.0f * u);
         if (graffiti) {
             /* Lettered, not typeset: the title bold and leaning, a
              * size up, starting right of the badge where the skin
@@ -936,7 +968,7 @@ void build_menu(int fb_w, int fb_h)
             hk_letter(wdl, ImVec2(title_x + w1 + 4.0f * u, hp.y), "ENCORE", ts, u32(kHkYelT), u);
             const float sw = letter_w("SETTINGS", 15.0f * u, u);
             hk_letter(wdl, ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
-                                      - sw - 6.0f * u, hp.y + 12.0f * u),
+                                      - sw - 6.0f * u - close_room, hp.y + 12.0f * u),
                       "SETTINGS", 15.0f * u, u32(kHkWhite), u);
             ImGui::SetCursorPosY(y0 + ts + 2.0f * u);
         } else if (dk_menu_skin_ok()) {
@@ -948,7 +980,7 @@ void build_menu(int fb_w, int fb_h)
              * the same 34-unit line the text title took. */
             ImVec2 hp = ImGui::GetCursorScreenPos();
             float settings_x = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
-                             - dk_menu_game_text_width("SETTINGS", 13.0f * u);
+                             - dk_menu_game_text_width("SETTINGS", 13.0f * u) - close_room;
             dk_menu_draw_game_text(wdl, ImVec2(ImGui::GetWindowPos().x + settings_x, hp.y + 9.0f * u),
                                    "SETTINGS", 13.0f * u, u32(kMutedBright));
             ImGui::PushFont(nullptr, 34.0f * u);
@@ -962,7 +994,7 @@ void build_menu(int fb_w, int fb_h)
             ImGui::SetCursorPosY(y0 + th + 6.0f * u);
         } else {
             float settings_x = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
-                             - ImGui::CalcTextSize("SETTINGS").x;
+                             - ImGui::CalcTextSize("SETTINGS").x - close_room;
             ImGui::SetCursorPos(ImVec2(settings_x, y0 + 8.0f * u));
             ImGui::TextColored(kMuted, "SETTINGS");
             ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x, y0));
@@ -974,6 +1006,34 @@ void build_menu(int fb_w, int fb_h)
             ImGui::PopFont();
             ImGui::SetCursorPosY(y0 + th + 6.0f * u);
         }
+    }
+    if (touch) {
+        /* The ✕: a HUD plate (black, keylined, corners cut) with the
+         * cross in white, or the CLASSIC chip. A tap shuts the menu,
+         * as the scrim and Back do. Drawn by hand: the fonts carry
+         * no ✕ glyph. */
+        const ImVec2 keep = ImGui::GetCursorPos();
+        ImGui::SetCursorScreenPos(close_at);
+        ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+        const bool hit = ImGui::InvisibleButton("##close", ImVec2(close_sz, close_sz));
+        const bool held = ImGui::IsItemActive();
+        ImGui::PopItemFlag();
+        ImGui::SetCursorPos(keep);
+        const ImVec2 a = close_at, b(close_at.x + close_sz, close_at.y + close_sz);
+        if (graffiti) {
+            ImVec2 q[6];
+            const int n = hk_cut(q, a.x, a.y, close_sz, close_sz, 0.0f, 7.0f * u);
+            hk_shape(wdl, q, n, 1.5f * u, held ? kHkEmpty : kHkStrip, held ? kHkEmpty : kHkStrip);
+        } else {
+            wdl->AddRectFilled(a, b, u32(held ? kActFace : kChipFace), 4.0f * u);
+            wdl->AddRect(a, b, u32(kChipEdge), 4.0f * u, 0, 1.0f);
+        }
+        const float c = close_sz * 0.28f;
+        const ImVec2 m((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+        const ImU32 xc = u32(graffiti ? kHkWhite : kTitle);
+        wdl->AddLine(ImVec2(m.x - c, m.y - c), ImVec2(m.x + c, m.y + c), xc, 3.0f * u);
+        wdl->AddLine(ImVec2(m.x - c, m.y + c), ImVec2(m.x + c, m.y - c), xc, 3.0f * u);
+        if (hit && g_choice_row < 0 && dk_menu_modal_action() == DK_ACT_NONE) xbox_MenuSetOpen(0);
     }
     /* ── The spray stripe: three bands, stepped ends ── */
     if (graffiti) {
@@ -1083,6 +1143,7 @@ void build_menu(int fb_w, int fb_h)
                           + 2.0f * pad + (i == page ? 14.0f : 6.0f) * u;
         }
         const float gap = 10.0f * u;
+        int tab_hit = -1;
         for (int i = 0; i < npages && i < 16; i++) {
             if (i) ImGui::SameLine(0.0f, gap);
             bool on = i == page;
@@ -1102,7 +1163,9 @@ void build_menu(int fb_w, int fb_h)
                  * plate. */
                 const ImVec4 none{0.0f, 0.0f, 0.0f, 0.0f};
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-                plate(tab_id, ImVec2(widths[i], tab_h), none, none);
+                /* On a touch screen a tab is a tab: a tap opens its
+                 * page (the bumpers still step them on a pad). */
+                if (plate(tab_id, ImVec2(widths[i], tab_h), none, none) && touch && !on) tab_hit = i;
                 ImGui::PopStyleVar();
                 ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                 if (on) { a.y -= 3.0f * u; b.y += 3.0f * u; }
@@ -1119,8 +1182,9 @@ void build_menu(int fb_w, int fb_h)
                  * the selected row alone. */
                 continue;
             }
-            plate(gtext[i] ? tab_id : pages[i].name, ImVec2(widths[i], tab_h),
-                  on ? kOrange : kTabFace, on ? kInk : kTabText);
+            if (plate(gtext[i] ? tab_id : pages[i].name, ImVec2(widths[i], tab_h),
+                      on ? kOrange : kTabFace, on ? kInk : kTabText) && touch && !on)
+                tab_hit = i;
             ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
             if (skin) {
                 /* The message-panel's borderless interior as a
@@ -1169,6 +1233,11 @@ void build_menu(int fb_w, int fb_h)
                                        pages[i].name, 14.0f * u, u32(on ? kInk : kTabText));
             }
         }
+        /* Taken after the strip is drawn, so this frame stays one
+         * page throughout; the next frame builds the new one (and
+         * build_menu's page-change path resets the focus and any
+         * open list for it). */
+        if (tab_hit >= 0) dk_menu_set_page(tab_hit);
     }
     /* The badge sticker: drawn last in the header stack, so it
      * sits over the panel corner and the spray band the way the
@@ -1195,7 +1264,7 @@ void build_menu(int fb_w, int fb_h)
         ImFont *f = ImGui::GetFont();
         float pw[32], x = p.x + 4.0f * u;
         x += letter(wdl, ImVec2(x, cy - 5.5f * u), "JUMP", 11.0f * u, u32(kMutedBright), u) + 12.0f * u;
-        const float keys_w = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, "ZL  ZR").x + 12.0f * u;
+        const float keys_w = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, touch ? "LT  RT" : "ZL  ZR").x + 12.0f * u;
         for (int k = 0; k < nsec; k++) pw[k] = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, sec_name[k]).x + 18.0f * u;
         const int cs = section_of(g_focus_row >= 0 ? g_focus_row : 0);
         int k0 = cs, k1 = cs + 1;
@@ -1215,7 +1284,7 @@ void build_menu(int fb_w, int fb_h)
                    u32(k == cs ? kHkInk : kHkWhite), u);
             x += pw[k] + gap;
         }
-        hk_letter(wdl, ImVec2(x + 6.0f * u, cy - fs * 0.5f), "ZL  ZR", fs, u32(kHkWhite), u);
+        hk_letter(wdl, ImVec2(x + 6.0f * u, cy - fs * 0.5f), touch ? "LT  RT" : "ZL  ZR", fs, u32(kHkWhite), u);
         ImGui::Dummy(ImVec2(avail, h + 4.0f * u));
     }
 
@@ -2032,7 +2101,17 @@ void build_menu(int fb_w, int fb_h)
                 wdl->AddLine(fp, ImVec2(fp.x + fw, fp.y), u32(kRuleSoft), 1.0f);
             ImGui::Dummy(ImVec2(0.0f, 7.0f * u));
         }
-        if (dk_menu_skin_ok()) {
+        /* A touch panel with no controller in talks to the finger, as
+         * Phantom Tracks' footer does; with one in, the chips name an
+         * Xbox-layout pad's keys, which is what Android maps. */
+        const bool pad_in = dk_ui_pad_connected && dk_ui_pad_connected();
+        if (touch && !pad_in) {
+            const float lh = ImGui::GetTextLineHeight();
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (26.0f * u - lh) * 0.5f);
+            ImGui::TextColored(graffiti ? kHkWhite : kFoot, "%s",
+                               "Tap a row to change it. Tap outside the menu to close it.");
+            ImGui::Dummy(ImVec2(0.0f, (26.0f * u - lh) * 0.5f));
+        } else if (dk_menu_skin_ok() && !touch) {
             /* Build H: the skin footer is drawn, not laid out, so
              * the whole strip shares one geometry -- every item
              * (game tile or text chip) is the tiles' own 24u tall,
@@ -2143,12 +2222,13 @@ void build_menu(int fb_w, int fb_h)
             chip("DPAD", "MOVE", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
             chip("A", "SELECT", graffiti ? kHkYelT : kCyan, graffiti ? kHkInk : kInk);
             chip("B", "BACK", graffiti ? kHkStrip : kMagenta, graffiti ? kHkWhite : kInk);
-            chip("L R", "TABS", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
-            if (jump_strip) chip("ZL ZR", "SECTIONS", kHkStrip, kHkWhite);  /* only GRAFFITI has the strip */
+            chip(touch ? "LB RB" : "L R", "TABS", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
+            if (jump_strip)  /* only GRAFFITI has the strip */
+                chip(touch ? "LT RT" : "ZL ZR", "SECTIONS", kHkStrip, kHkWhite);
             /* The button that opens and closes the menu itself (Minus:
              * a tap, a half-second hold, or L+R+Minus -- xinput_device.c's
              * menu_button_tick). Display only, like the other chips. */
-            chip("-", "CLOSE", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
+            chip(touch ? "VIEW" : "-", "CLOSE", graffiti ? kHkStrip : kKeyFace, graffiti ? kHkWhite : kKeyText);
             /* The fine step's footer name, shown while a slider
              * row holds the focus (build I). */
             if (g_focus_row >= 0 && g_focus_row < pg.nrows && rows[g_focus_row].kind == DK_R_SLIDER)
@@ -2277,7 +2357,9 @@ void build_menu(int fb_w, int fb_h)
                 g_modal_fresh = true;
             }
             float mw = pw * 0.64f;
-            ImGui::SetNextWindowPos(ImVec2((fb_w - mw) * 0.5f, fb_h * 0.5f), ImGuiCond_Appearing,
+            /* Centred on the panel, which is the screen's centre
+             * except where a touch screen docks it to one side. */
+            ImGui::SetNextWindowPos(ImVec2(px + (pw - mw) * 0.5f, py + ph * 0.5f), ImGuiCond_Appearing,
                                     ImVec2(0.0f, 0.5f));
             ImGui::SetNextWindowSize(ImVec2(mw, 0.0f), ImGuiCond_Appearing);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f * u, 16.0f * u));
@@ -2320,8 +2402,13 @@ void build_menu(int fb_w, int fb_h)
                 ImGui::Dummy(ImVec2(0.0f, 8.0f * u));
                 ImGui::TextWrapped("%s", dk_menu_modal_body());
                 ImGui::Dummy(ImVec2(0.0f, 12.0f * u));
-                const char *ok = action == DK_ACT_CHEAT_WARNING ? "A  I UNDERSTAND" : "A  CONFIRM";
-                const char *no = action == DK_ACT_CHEAT_WARNING ? "B  GO BACK" : "B  CANCEL";
+                /* The key letters only where a pad is in to press them;
+                 * a finger just taps the words. */
+                const bool keys = !touch || (dk_ui_pad_connected && dk_ui_pad_connected());
+                const char *ok = action == DK_ACT_CHEAT_WARNING ? (keys ? "A  I UNDERSTAND" : "I UNDERSTAND")
+                                                                : (keys ? "A  CONFIRM" : "CONFIRM");
+                const char *no = action == DK_ACT_CHEAT_WARNING ? (keys ? "B  GO BACK" : "GO BACK")
+                                                                : (keys ? "B  CANCEL" : "CANCEL");
                 bool close = false;
                 const ImVec4 okf = graffiti ? kHkYelT : kOrange;
                 ImGui::PushStyleColor(ImGuiCol_Button, okf);
@@ -2673,7 +2760,14 @@ void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
         /* Frames only run while the menu is open, so a long gap
          * between calls means the menu was shut and reopened:
          * build_menu re-arms the focus restore for it. */
-        if (g_last_t > 0.0 && now - g_last_t > 0.25) g_reopen = true;
+        /* A fresh open re-arms the focus restore. Counted by the core,
+         * not guessed from a gap between frames: on a phone a frame
+         * that ran long (a shader compile, the custom-track scan)
+         * read as a reopen and shut a choice list the moment it
+         * opened. */
+        static unsigned seen_serial;
+        const unsigned serial = dk_menu_open_serial();
+        if (serial != seen_serial) { seen_serial = serial; g_reopen = true; }
         io.DeltaTime = g_last_t > 0.0 ? float(now - g_last_t) : 1.0f / 60.0f;
         if (io.DeltaTime <= 0.0f) io.DeltaTime = 1.0f / 60.0f;
         g_last_t = now;
@@ -2684,6 +2778,20 @@ void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
     g_hold_r = buttons & DK_MENU_RIGHT ? g_hold_r + io.DeltaTime : 0.0f;
     feed_input(io, buttons);
     feed_pointer(io);
+    if (g_back_pending) {
+        g_back_pending = false;
+        if (g_choice_row >= 0 || dk_menu_modal_action() != DK_ACT_NONE) {
+            /* The pad's B, fed as ImGui's own cancel: the choice list
+             * shuts through its nav-cancel path (focus back on its
+             * row, nothing committed) and the dialog through its
+             * FaceRight check (the core's cancel). The queue trickles
+             * the press and the release over two frames. */
+            io.AddKeyEvent(ImGuiKey_GamepadFaceRight, true);
+            io.AddKeyEvent(ImGuiKey_GamepadFaceRight, false);
+        } else {
+            xbox_MenuSetOpen(0);
+        }
+    }
     ImGui::NewFrame();
     /* No redrawn HUD under the settings menu. */
     s_hud_top_x = 0.0f;
@@ -2693,6 +2801,13 @@ void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
     now_playing_update(fb_w, fb_h, 0);
     ImGui::Render();
     dk_imgui_render(ImGui::GetDrawData(), fb_w, fb_h);
+}
+
+/* The phone's Back while the menu is open (encore_menu_gl.cpp, on
+ * the thread that draws the menu): taken at the next menu frame. */
+void dk_imgui_menu_back(void)
+{
+    g_back_pending = true;
 }
 
 void dk_imgui_overlay_frame(int fb_w, int fb_h)
@@ -2731,6 +2846,7 @@ void dk_imgui_overlay_frame(int fb_w, int fb_h)
 #else  /* !XBOXRECOMP_DK_MENU */
 
 void dk_imgui_menu_frame(uint32_t, int, int) {}
+void dk_imgui_menu_back(void) {}
 void dk_imgui_menu_warm(void) {}
 void dk_imgui_overlay_frame(int, int) {}
 

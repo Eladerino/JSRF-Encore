@@ -533,6 +533,15 @@ extern int xbox_MenuIsOpen(void);
  * there a pad's Back or Select opens the same menu the gear does. */
 #if (defined(__SWITCH__) || defined(XBOXRECOMP_ENCORE_MENU)) && defined(XBOXRECOMP_MENU)
 extern void xbox_MenuSetOpen(int on);
+#if defined(XBOXRECOMP_ENCORE_MENU) && !defined(__SWITCH__)
+/* Android: the pad is polled on the game's thread, and the menu's
+ * state belongs to the thread that draws it, so the toggle is handed
+ * over (src/nv2a_dk/gl/encore_menu_gl.cpp) and applied there. */
+extern void encore_menu_request_toggle(void);
+#define MENU_TOGGLE() encore_menu_request_toggle()
+#else
+#define MENU_TOGGLE() xbox_MenuSetOpen(!xbox_MenuIsOpen())
+#endif
 
 /* The menu's button, watched on player one's polls: Minus, which SDL
  * calls Back. A tap toggles the menu, a half-second hold toggles it
@@ -556,14 +565,14 @@ static void menu_button_tick(SDL_GameController *c)
         fired = 0;
         if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)
          && SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) {
-            xbox_MenuSetOpen(!xbox_MenuIsOpen());
+            MENU_TOGGLE();
             fired = 1;
         }
     } else if (down && !fired && now - down_at >= 500) {
-        xbox_MenuSetOpen(!xbox_MenuIsOpen());
+        MENU_TOGGLE();
         fired = 1;
     } else if (!down && was_down && !fired) {
-        xbox_MenuSetOpen(!xbox_MenuIsOpen());
+        MENU_TOGGLE();
     }
     was_down = down;
 }

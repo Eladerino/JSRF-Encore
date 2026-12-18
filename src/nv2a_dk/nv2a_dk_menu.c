@@ -2064,6 +2064,12 @@ static void set_page(int p)
     }
 }
 
+/* Counts every open, so the front-end can tell a fresh open from a
+ * slow frame (a gap between frames used to stand in for it, and a
+ * hitch of a quarter second shut an open choice list). */
+static unsigned s_open_serial;
+unsigned dk_menu_open_serial(void) { return __atomic_load_n(&s_open_serial, __ATOMIC_ACQUIRE); }
+
 int xbox_MenuIsOpen(void)
 {
     return __atomic_load_n(&s_open, __ATOMIC_ACQUIRE) != 0;
@@ -2086,6 +2092,7 @@ void xbox_MenuSetOpen(int on)
         __atomic_store_n(&s_buttons, 0, __ATOMIC_RELEASE);
         modal_close();
         snap_focus();
+        __atomic_add_fetch(&s_open_serial, 1u, __ATOMIC_ACQ_REL);
         __atomic_store_n(&s_open, 1, __ATOMIC_RELEASE);
         if (s_page == PG_CHEATS) cheat_gate();
     } else {
