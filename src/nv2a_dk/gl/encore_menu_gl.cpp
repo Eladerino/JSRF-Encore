@@ -437,7 +437,8 @@ const char kFs[] =
     "}\n";
 
 int state;                 // 0 untried, 1 ready, -1 failed for the session
-GLuint prog, vao, vbo, tex;
+GLuint prog, vao, vbo, tex, fbo;
+bool fbo_ok;            // the RGBA8 target the frame is blitted into
 GLint u_dst, u_crt, u_vig, u_grade, u_fx, u_img;
 int tex_w, tex_h;
 
@@ -494,6 +495,7 @@ bool init()
     glGenVertexArrays(1, &vao);
     glGenBuffers(1, &vbo);
     glGenTextures(1, &tex);
+    glGenFramebuffers(1, &fbo);
     GLint old_tex = 0, old_vao = 0, old_buf = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_tex);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old_vao);
@@ -555,12 +557,54 @@ void present(int fw, int fh)
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, tex);
+    /* 0.2.9: the frame is taken by a blit into the pass's own RGBA8
+     * texture, not by glCopyTexSubImage2D. GL ES refuses a copy into a
+     * texture with a channel the window lacks, and an Android window is
+     * usually RGB with no alpha (or 565), so on a phone the old copy into
+     * RGBA8 failed and the pass drew an empty texture over the game: a
+     * black picture whenever any of the four was on. A blit converts
+     * between colour formats (the same call already puts the game's
+     * frame on the screen, sdl_present). Should it be refused anyway,
+     * an unsized GL_RGB copy (accepted from any colour window) is
+     * tried; and should that fail too, the pass turns itself off for
+     * the session and the picture is left as the game drew it. */
+    while (glGetError() != GL_NO_ERROR) {}
     if (tex_w != w || tex_h != h) {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         tex_w = w; tex_h = h;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        fbo_ok = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        if (!fbo_ok) fprintf(stderr, "[MENU] post pass: no RGBA8 target here; copying instead\n");
     }
     const int gy = fh - y - h;   // GL's rows count up from the bottom
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x, gy, w, h);
+    GLenum e = GL_NO_ERROR;
+    if (fbo_ok) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        glBlitFramebuffer(x, gy, x + w, gy + h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        e = glGetError();
+        if (e != GL_NO_ERROR) {
+            fprintf(stderr, "[MENU] post pass: the frame blit was refused (0x%04X); copying instead\n", e);
+            fbo_ok = false;
+        }
+    }
+    if (!fbo_ok) {
+        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, x, gy, w, h, 0);
+        e = glGetError();
+        /* The texture is no longer the FBO's RGBA8 one: sized again
+         * (and the FBO tried again) only if the picture's size changes. */
+    }
+    if (e != GL_NO_ERROR) {
+        fprintf(stderr, "[MENU] post pass: the frame copy failed too (0x%04X); post pass off for this session\n", e);
+        state = -1;
+        glBindTexture(GL_TEXTURE_2D, (GLuint)o_tex);
+        glActiveTexture((GLenum)o_active);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)o_read);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)o_draw);
+        return;
+    }
 
     const float x0 = (float)x, y0 = (float)y, x1 = x0 + (float)w, y1 = y0 + (float)h;
     const float px[4] = { x0, x1, x0, x1 }, py[4] = { y0, y0, y1, y1 };

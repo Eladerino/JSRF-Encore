@@ -61,7 +61,9 @@ final class TouchPadView extends View {
     static final int KB_UP = 1, KB_DOWN = 2, KB_LEFT = 4, KB_RIGHT = 8, KB_START = 16, KB_BACK = 32;
 
     private static final int A = 0, B = 1, X = 2, Y = 3, R = 4, L = 5, BLACK = 6, WHITE = 7, COUNT = 8;
-    private static final String[] LABEL = { "A", "B", "X", "Y", "R", "L", "●", "○" };
+    /* 0.2.9: the Xbox's Black and White buttons by name (a filled and a
+     * hollow dot read as nothing on a phone). */
+    private static final String[] LABEL = { "A", "B", "X", "Y", "R", "L", "BLACK", "WHITE" };
     /* Where each goes among the analog buttons: A B X Y Black White LT RT. */
     private static final int[] ANALOG = { 0, 1, 2, 3, 7, 6, 4, 5 };
     /* SLID: a finger that started on a button and slid off onto empty
@@ -532,7 +534,8 @@ final class TouchPadView extends View {
     private void drawButton(Canvas c, int i, float fill, float line, float text, boolean dashed) {
         circle(c, cx[i], cy[i], rad[i], dashed ? fill : alpha(fill), dashed ? line : alpha(line), dashed);
         mText.setTypeface(Typeface.DEFAULT_BOLD);
-        mText.setTextSize(rad[i] * 0.78f);
+        /* A word is lettered small enough to sit inside the ring. */
+        mText.setTextSize(rad[i] * (LABEL[i].length() > 1 ? 0.36f : 0.78f));
         mText.setColor(white(dashed ? text : alpha(text)));
         c.drawText(LABEL[i], cx[i], cy[i] - (mText.descent() + mText.ascent()) / 2, mText);
     }

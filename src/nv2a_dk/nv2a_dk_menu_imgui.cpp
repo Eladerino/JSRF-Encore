@@ -393,10 +393,13 @@ float menu_u(int fb_w, int fb_h)
  * the menu, as Phantom Tracks' side panel does. */
 void feed_pointer(ImGuiIO &io)
 {
-    static bool was_down, dragging, outside;
+    static bool was_down, dragging, outside, drag_x;
     static ImVec2 at_down, last;
     static double last_t;
     static ImGuiWindow *drag_win;
+    /* 0.2.9: the tab strip scrolls sideways. A press over it, moving
+     * more across than down, drags it across instead (no fling). */
+    static ImGuiWindow *xdrag_win;
     /* A fling: the finger's speed at release (px a second, smoothed
      * over the last few moves) carries the list on and dies away, the
      * way a phone's own lists coast. Any new press stops it. */
@@ -423,8 +426,8 @@ void feed_pointer(ImGuiIO &io)
     /* A frame's drag moves add up and are applied once: SetScrollY
      * takes hold at the list's next Begin, so a second call in the
      * same frame would overwrite the first. */
-    ImGuiWindow *pend_win = nullptr;
-    float pend_dy = 0.0f;
+    ImGuiWindow *pend_win = nullptr, *pend_xwin = nullptr;
+    float pend_dy = 0.0f, pend_dx = 0.0f;
     for (int i = 0; i < n; i++) {
         const ImVec2 p(xs[i], ys[i]);
         const bool down = ds[i] != 0;
@@ -432,6 +435,7 @@ void feed_pointer(ImGuiIO &io)
             at_down = last = p;
             last_t = ts[i];
             dragging = false;
+            drag_x = false;
             fling_win = nullptr;
             vel = 0.0f;
             outside = p.x < g_panel_min.x || p.x > g_panel_max.x || p.y < g_panel_min.y || p.y > g_panel_max.y;
@@ -446,16 +450,31 @@ void feed_pointer(ImGuiIO &io)
                 drag_win = drag_win->ParentWindow;
             if (drag_win && drag_win->ScrollbarY && ImGui::GetWindowScrollbarRect(drag_win, ImGuiAxis_Y).Contains(p))
                 drag_win = nullptr;
+            xdrag_win = hit;
+            while (xdrag_win && xdrag_win->ScrollMax.x <= 0.0f && (xdrag_win->Flags & ImGuiWindowFlags_ChildWindow))
+                xdrag_win = xdrag_win->ParentWindow;
+            if (xdrag_win && xdrag_win->ScrollMax.x <= 0.0f)
+                xdrag_win = nullptr;
             io.AddMousePosEvent(p.x, p.y);
             io.AddMouseButtonEvent(0, true);
         } else if (down) {
-            if (!dragging && std::fabs(p.y - at_down.y) > 10.0f * u && drag_win && drag_win->ScrollMax.y > 0.0f) {
+            const float mx = std::fabs(p.x - at_down.x), my = std::fabs(p.y - at_down.y);
+            if (!dragging && mx > 10.0f * u && mx > my && xdrag_win) {
+                dragging = true;
+                drag_x = true;
+                io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+                io.AddMouseButtonEvent(0, false);
+            }
+            if (!dragging && my > 10.0f * u && drag_win && drag_win->ScrollMax.y > 0.0f) {
                 dragging = true;
                 /* Off the panel and up: nothing is chosen on release. */
                 io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
                 io.AddMouseButtonEvent(0, false);
             }
-            if (dragging) {
+            if (dragging && drag_x) {
+                pend_xwin = xdrag_win;
+                pend_dx += p.x - last.x;
+            } else if (dragging) {
                 const float dy = p.y - last.y;
                 pend_win = drag_win;
                 pend_dy += dy;
@@ -475,19 +494,23 @@ void feed_pointer(ImGuiIO &io)
                 if (outside && out_now && g_choice_row < 0 && dk_menu_modal_action() == DK_ACT_NONE
                     && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
                     xbox_MenuSetOpen(0);
-            } else if (ts[i] - last_t < 0.08 && std::fabs(vel) > 120.0f * u) {
+            } else if (!drag_x && ts[i] - last_t < 0.08 && std::fabs(vel) > 120.0f * u) {
                 /* Lifted while still moving (a finger that stopped
                  * before lifting leaves the list where it is). */
                 fling_win = drag_win;
                 fling = vel > 6000.0f * u ? 6000.0f * u : vel < -6000.0f * u ? -6000.0f * u : vel;
             }
             dragging = false;
+            drag_x = false;
             drag_win = nullptr;
+            xdrag_win = nullptr;
         }
         was_down = down;
     }
     if (pend_win && pend_dy != 0.0f)
         ImGui::SetScrollY(pend_win, pend_win->Scroll.y - pend_dy);
+    if (pend_xwin && pend_dx != 0.0f)
+        ImGui::SetScrollX(pend_xwin, pend_xwin->Scroll.x - pend_dx);
 }
 
 bool plate(const char *label, ImVec2 size, ImVec4 bg, ImVec4 fg)
@@ -904,7 +927,10 @@ void build_menu(int fb_w, int fb_h)
             sec_row[nsec++] = i;
         }
     }
-    const bool jump_strip = nsec >= 2;
+    /* Not on a touch screen (0.2.9): the plates can't be tapped and
+     * the triggers they name are on no phone, so the row only took
+     * height from the list. A pad still steps sections with ZL/ZR. */
+    const bool jump_strip = nsec >= 2 && !touch_overlay();
     auto section_of = [&](int row) {
         int k = 0;
         for (int j = 0; j < nsec; j++)
@@ -982,6 +1008,9 @@ void build_menu(int fb_w, int fb_h)
     const float close_sz = touch ? 48.0f * u : 0.0f;
     const float close_inset = touch ? 14.0f * u : 0.0f;  /* the cut corner's reach */
     const float close_room = touch ? close_sz + close_inset + 14.0f * u : 0.0f;
+    /* The badge sticker's width: the mock's 96u, or 66u on a touch
+     * screen's shorter header (0.2.9). */
+    const float badge_w = (touch ? 66.0f : 96.0f) * u;
     if (touch) {
         /* Phantom Tracks' scrim: the game dimmed behind the panel,
          * under every window, so the panel reads as on top and a tap
@@ -1044,14 +1073,27 @@ void build_menu(int fb_w, int fb_h)
              * shadow). JSRF in the HUD's white, the rest in its
              * yellow. */
             ImVec2 hp = ImGui::GetCursorScreenPos();
-            const float ts = 40.0f * u;
-            title_x = hp.x + (dk_menu_skin_ok() ? 104.0f * u : 0.0f);
+            /* 0.2.9, touch: a shorter header, so the list and its
+             * help get the height. The title a size down (30u, the
+             * badge with it, below), and fitted to the room left of
+             * the close button; SETTINGS only where it fits beside
+             * the title, never over it. */
+            const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
+                              - close_room;
+            title_x = hp.x + (dk_menu_skin_ok() ? (touch ? badge_w + 8.0f * u : 104.0f * u) : 0.0f);
+            float ts = (touch ? 30.0f : 40.0f) * u;
+            {
+                const float tw = letter_w("JSRF ", ts, u) + 4.0f * u + letter_w("ENCORE", ts, u);
+                const float room = right - 6.0f * u - title_x;
+                if (touch && tw > room && room > 0.0f) ts *= room / tw;
+            }
             float w1 = hk_letter(wdl, ImVec2(title_x, hp.y), "JSRF ", ts, u32(kHkWhite), u);
-            hk_letter(wdl, ImVec2(title_x + w1 + 4.0f * u, hp.y), "ENCORE", ts, u32(kHkYelT), u);
+            const float t_end = title_x + w1 + 4.0f * u
+                              + hk_letter(wdl, ImVec2(title_x + w1 + 4.0f * u, hp.y), "ENCORE", ts, u32(kHkYelT), u);
             const float sw = letter_w("SETTINGS", 15.0f * u, u);
-            hk_letter(wdl, ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x
-                                      - sw - 6.0f * u - close_room, hp.y + 12.0f * u),
-                      "SETTINGS", 15.0f * u, u32(kHkWhite), u);
+            const float sx = right - sw - 6.0f * u;
+            if (!touch || sx > t_end + 12.0f * u)
+                hk_letter(wdl, ImVec2(sx, hp.y + (touch ? 6.0f : 12.0f) * u), "SETTINGS", 15.0f * u, u32(kHkWhite), u);
             ImGui::SetCursorPosY(y0 + ts + 2.0f * u);
         } else if (dk_menu_skin_ok()) {
             /* The title in the game's own font, with room at the
@@ -1144,7 +1186,7 @@ void build_menu(int fb_w, int fb_h)
                           u32(ImVec4(1.0f, 1.0f, 1.0f, 0.22f)));
         }
         spray_drips(wdl, title_x, x1, y + h, kHkCyanB, nullptr, kHkCyanT, 7u, 5, 6.0f * u, 16.0f * u, 2.4f * u);
-        ImGui::Dummy(ImVec2(x1 - p.x, h + 14.0f * u));
+        ImGui::Dummy(ImVec2(x1 - p.x, h + (touch ? 10.0f : 14.0f) * u));
     } else {
         ImVec2 p = ImGui::GetCursorScreenPos();
         /* Skin bands run a unit taller (build H): the mock's
@@ -1224,6 +1266,21 @@ void build_menu(int fb_w, int fb_h)
                 widths[i] = letter_w(pages[i].name, (i == page ? 18.0f : 14.0f) * u, u)
                           + 2.0f * pad + (i == page ? 14.0f : 6.0f) * u;
         }
+        /* 0.2.9, touch: the tabs sit in a strip that scrolls sideways
+         * (a drag across it, feed_pointer), since a phone held flat
+         * can't fit every page's tab; the open page's tab is kept in
+         * view. Drawn on the strip's own list so the strip clips it. */
+        ImDrawList *tdl = wdl;
+        static int tabs_seen_page = -1;
+        const bool tab_strip = touch;
+        if (tab_strip) {
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f * u, 4.0f * u));
+            ImGui::BeginChild("##tabs", ImVec2(0.0f, tab_h + 8.0f * u), ImGuiChildFlags_None,
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_HorizontalScrollbar
+                                  | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGui::PopStyleVar();
+            tdl = ImGui::GetWindowDrawList();
+        }
         const float gap = 10.0f * u;
         int tab_hit = -1;
         for (int i = 0; i < npages && i < 16; i++) {
@@ -1249,15 +1306,16 @@ void build_menu(int fb_w, int fb_h)
                  * page (the bumpers still step them on a pad). */
                 if (plate(tab_id, ImVec2(widths[i], tab_h), none, none) && touch && !on) tab_hit = i;
                 ImGui::PopStyleVar();
+                if (tab_strip && on && tabs_seen_page != page) { ImGui::SetScrollHereX(0.5f); tabs_seen_page = page; }
                 ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                 if (on) { a.y -= 3.0f * u; b.y += 3.0f * u; }
                 else    { a.y += 4.0f * u; b.y -= 4.0f * u; }
                 const float th = b.y - a.y, lean = th * 0.30f, ts = (on ? 18.0f : 14.0f) * u;
                 ImVec2 sp[6];
                 const int n = hk_cut(sp, a.x, a.y, b.x - a.x - lean, th, lean, (on ? 8.0f : 5.0f) * u);
-                hk_shape(wdl, sp, n, (on ? 2.0f : 1.5f) * u, on ? kHkYelT : kHkStrip, on ? kHkYelB : kHkStrip);
+                hk_shape(tdl, sp, n, (on ? 2.0f : 1.5f) * u, on ? kHkYelT : kHkStrip, on ? kHkYelB : kHkStrip);
                 const float tw = letter_w(pages[i].name, ts, u);
-                letter(wdl, ImVec2((a.x + b.x) * 0.5f - tw * 0.5f, (a.y + b.y) * 0.5f - ts * 0.5f), pages[i].name,
+                letter(tdl, ImVec2((a.x + b.x) * 0.5f - tw * 0.5f, (a.y + b.y) * 0.5f - ts * 0.5f), pages[i].name,
                        ts, u32(on ? kHkInk : kHkWhite), u);
                 /* No can here: the big yellow plate already marks
                  * the open page, and the proposal keeps the can for
@@ -1267,6 +1325,7 @@ void build_menu(int fb_w, int fb_h)
             if (plate(gtext[i] ? tab_id : pages[i].name, ImVec2(widths[i], tab_h),
                       on ? kOrange : kTabFace, on ? kInk : kTabText) && touch && !on)
                 tab_hit = i;
+            if (tab_strip && on && tabs_seen_page != page) { ImGui::SetScrollHereX(0.5f); tabs_seen_page = page; }
             ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
             if (skin) {
                 /* The message-panel's borderless interior as a
@@ -1275,7 +1334,7 @@ void build_menu(int fb_w, int fb_h)
                  * reserved for the big blocks below). */
                 ImVec2 uv0, uv1;
                 dk_menu_skin_sprite_uv(DK_SPR_PANEL_IN, uv0, uv1);
-                wdl->AddImage(dk_menu_skin_atlas_ref(),
+                tdl->AddImage(dk_menu_skin_atlas_ref(),
                               ImVec2(rmin.x + 1.0f, rmin.y + 1.0f), ImVec2(rmax.x - 1.0f, rmax.y - 1.0f),
                               uv0, uv1,
                               on ? u32(ImVec4(1.0f, 0.45f, 0.20f, 0.50f))
@@ -1288,9 +1347,9 @@ void build_menu(int fb_w, int fb_h)
                      * both are gone: the spray can
                      * below is the sole selection indicator, with
                      * no accent line beside it. */
-                    wdl->AddRectFilled(rmin, ImVec2(rmax.x, rmin.y + 2.0f * u), u32(kCyan));
+                    tdl->AddRectFilled(rmin, ImVec2(rmax.x, rmin.y + 2.0f * u), u32(kCyan));
                     ImVec2 c(rmin.x + 8.0f * u, (rmin.y + rmax.y) * 0.5f);
-                    wdl->AddTriangleFilled(ImVec2(c.x, c.y - 5.0f * u), ImVec2(c.x, c.y + 5.0f * u),
+                    tdl->AddTriangleFilled(ImVec2(c.x, c.y - 5.0f * u), ImVec2(c.x, c.y + 5.0f * u),
                                            ImVec2(c.x + 6.0f * u, c.y), u32(kInk));
                 } else {
                     /* The can at the active plate's left edge,
@@ -1303,7 +1362,7 @@ void build_menu(int fb_w, int fb_h)
                     ImVec2 csz = dk_menu_skin_sprite_px(DK_SPR_CAN);
                     float ch = 40.0f * u, cw = ch * csz.x / csz.y;
                     float cy = (rmin.y + rmax.y) * 0.5f;
-                    wdl->AddImage(dk_menu_skin_atlas_ref(),
+                    tdl->AddImage(dk_menu_skin_atlas_ref(),
                                   ImVec2(rmin.x - cw * 0.5f, cy - ch * 0.5f),
                                   ImVec2(rmin.x + cw * 0.5f, cy + ch * 0.5f), uv0, uv1);
                 }
@@ -1311,7 +1370,7 @@ void build_menu(int fb_w, int fb_h)
             if (gtext[i]) {
                 float tw = dk_menu_game_text_width(pages[i].name, 14.0f * u);
                 float cx = (rmin.x + rmax.x) * 0.5f + (on && !skin ? 7.0f * u : 0.0f);
-                dk_menu_draw_game_text(wdl, ImVec2(cx - tw * 0.5f, (rmin.y + rmax.y) * 0.5f - 7.0f * u),
+                dk_menu_draw_game_text(tdl, ImVec2(cx - tw * 0.5f, (rmin.y + rmax.y) * 0.5f - 7.0f * u),
                                        pages[i].name, 14.0f * u, u32(on ? kInk : kTabText));
             }
         }
@@ -1319,6 +1378,9 @@ void build_menu(int fb_w, int fb_h)
          * page throughout; the next frame builds the new one (and
          * build_menu's page-change path resets the focus and any
          * open list for it). */
+        if (tab_strip) {
+            ImGui::EndChild();
+        }
         if (tab_hit >= 0) dk_menu_set_page(tab_hit);
     }
     /* The badge sticker: drawn last in the header stack, so it
@@ -1329,9 +1391,11 @@ void build_menu(int fb_w, int fb_h)
         ImVec2 uv0, uv1;
         dk_menu_skin_sprite_uv(DK_SPR_BADGE, uv0, uv1);
         ImVec2 wp = ImGui::GetWindowPos();
+        /* Touch (0.2.9): the header is shorter, so the badge is
+         * scaled to it, keeping the sticker's 96:78 shape. */
         wdl->AddImage(dk_menu_skin_atlas_ref(),
                       ImVec2(wp.x + 6.0f * u, wp.y + 3.0f * u),
-                      ImVec2(wp.x + 102.0f * u, wp.y + 81.0f * u), uv0, uv1);
+                      ImVec2(wp.x + 6.0f * u + badge_w, wp.y + 3.0f * u + badge_w * 78.0f / 96.0f), uv0, uv1);
     }
     /* ── GRAFFITI: the JUMP strip, display only (ZL/ZR do the
      * stepping, above). A small HUD plate per section, black, the
@@ -1378,7 +1442,10 @@ void build_menu(int fb_w, int fb_h)
      * under them (the focused row's name and words, scrolled by a
      * drag when they run long). A pad screen keeps rows and help
      * side by side. */
-    const float help_strip = touch ? std::fmin(body_all * 0.24f, 110.0f * u) : 0.0f;
+    /* 0.2.9: the strip gets the height the JUMP row and the shorter
+     * header gave back, enough for the row's name and three or four
+     * lines of its words (it was a name and a sliver before). */
+    const float help_strip = touch ? std::fmin(body_all * 0.36f, 170.0f * u) : 0.0f;
     const float body_h = touch ? body_all - help_strip - ImGui::GetStyle().ItemSpacing.y : body_all;
     const float rows_w = touch ? ImGui::GetContentRegionAvail().x : ImGui::GetContentRegionAvail().x * 0.60f;
     /* A core modal (map jump confirm, cheat warning, ...) is armed.
@@ -1435,6 +1502,19 @@ void build_menu(int fb_w, int fb_h)
          * with a letter's worth of air -- at the old 8u the marker
          * struck through the first glyph of focused labels. */
         const float focus_dx = 16.0f * u;
+        /* The cursor can straddles the list's left edge, so its clip
+         * is widened past the list sideways; but never up or down:
+         * 0.2.9, a row scrolled out of the list left its can showing
+         * over the header and the help strip. Cut to the list's own
+         * top and bottom; false (draw nothing) once it is all out. */
+        auto push_can_clip = [&](ImVec2 a, ImVec2 b) -> bool {
+            const ImVec2 lo = dl->GetClipRectMin(), hi = dl->GetClipRectMax();
+            if (a.y < lo.y) a.y = lo.y;
+            if (b.y > hi.y) b.y = hi.y;
+            if (b.y <= a.y) return false;
+            dl->PushClipRect(a, b, false);
+            return true;
+        };
         auto draw_band = [&](int i, float h, float w_override = 0.0f) {
             if (i != g_focus_row) return;
             ImVec2 p = ImGui::GetCursorScreenPos();
@@ -1462,10 +1542,11 @@ void build_menu(int fb_w, int fb_h)
                  * clip pushed out to cover the overhang. */
                 const float s = 1.55f * u, cw = 14.0f * s, ch = 24.0f * s;
                 const float cx = p.x - 6.0f * u - cw * 0.5f, cy0 = cy - ch * 0.5f;
-                dl->PushClipRect(ImVec2(cx - 4.0f * s, cy0 - 4.0f * s),
-                                 ImVec2(cx + cw + 4.0f * s, cy0 + ch + 4.0f * s), false);
-                hk_can(dl, cx, cy0, s);
-                dl->PopClipRect();
+                if (push_can_clip(ImVec2(cx - 4.0f * s, cy0 - 4.0f * s),
+                                  ImVec2(cx + cw + 4.0f * s, cy0 + ch + 4.0f * s))) {
+                    hk_can(dl, cx, cy0, s);
+                    dl->PopClipRect();
+                }
             } else if (!dk_menu_skin_ok())
                 dl->AddTriangleFilled(ImVec2(tx, cy - 5.0f * u), ImVec2(tx, cy + 5.0f * u),
                                       ImVec2(tx + 6.0f * u, cy), u32(kWhite));
@@ -1480,10 +1561,11 @@ void build_menu(int fb_w, int fb_h)
                 float ch = 44.0f * u, cw = ch * csz.x / csz.y;
                 ImVec2 c0(p.x - 6.0f * u - cw * 0.5f, p.y + h * 0.5f - ch * 0.5f);
                 ImVec2 c1(c0.x + cw, c0.y + ch);
-                dl->PushClipRect(ImVec2(c0.x - 2.0f * u, c0.y - 2.0f * u),
-                                 ImVec2(c1.x + 2.0f * u, c1.y + 2.0f * u), false);
-                dl->AddImage(dk_menu_skin_atlas_ref(), c0, c1, uv0, uv1);
-                dl->PopClipRect();
+                if (push_can_clip(ImVec2(c0.x - 2.0f * u, c0.y - 2.0f * u),
+                                  ImVec2(c1.x + 2.0f * u, c1.y + 2.0f * u))) {
+                    dl->AddImage(dk_menu_skin_atlas_ref(), c0, c1, uv0, uv1);
+                    dl->PopClipRect();
+                }
             }
         };
         auto note_focus = [&](int i, bool en) {
@@ -2088,7 +2170,7 @@ void build_menu(int fb_w, int fb_h)
                  * section is a RESTART one), a chip that says so, so
                  * nobody reads a whole paragraph to find out. */
                 ImDrawList *hdl = ImGui::GetWindowDrawList();
-                const float ns = 18.0f * u;
+                const float ns = (touch ? 15.0f : 18.0f) * u;  /* touch: the strip's lines go to the words */
                 const float avail = ImGui::GetContentRegionAvail().x;
                 float nsz = ns;
                 if (letter_w(hr->label, nsz, u) > avail) nsz *= avail / letter_w(hr->label, nsz, u);
