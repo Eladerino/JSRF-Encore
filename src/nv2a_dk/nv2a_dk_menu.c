@@ -55,6 +55,7 @@ extern int  recomp_music_track_pending(void);
 extern void recomp_music_track_cancel(void);
 extern uint32_t recomp_music_now_id(void);
 extern void recomp_custom_track_request(const char *leaf);
+extern const char *recomp_custom_tracks_dir(void);   /* the folder: the card's on the Switch, the app's on Android */
 extern int  recomp_custom_track_state(void);
 extern const char *recomp_custom_track_name(void);
 extern int  recomp_district_music_get(uint32_t mission, uint32_t *id_out, char *leaf_out, size_t leaf_n);
@@ -1130,7 +1131,7 @@ static int  map_avail(intptr_t a) { (void)a; return recomp_map_jump_available();
 /* ── Custom tracks: scan storage ─────────────────────────────────────
  * The scan itself lives with the Music rows below, but row_nchoices
  * reads the count, so the storage is declared here. */
-#define CUSTOM_DIR "sdmc:/switch/jsrf-encore/custom_tracks"
+#define CUSTOM_DIR (recomp_custom_tracks_dir())   /* port/recomp_manual.c */
 #define CUSTOM_MAX 64
 #define CUSTOM_NAME_MAX 96
 static char s_custom_leaf[CUSTOM_MAX][CUSTOM_NAME_MAX];
@@ -1560,7 +1561,11 @@ static const char *custom_status(intptr_t a, char *buf, size_t n)
     if (s_custom_count > 0)
         off += (size_t)snprintf(buf + off, n - off, "FOLDER: %d CUSTOM TRACK(S) READY.", s_custom_count);
     else
+#if defined(XBOXRECOMP_ENCORE_MENU)
+        off += (size_t)snprintf(buf + off, n - off, "FOLDER: NO CUSTOM TRACKS YET. ADD CUSTOM TRACKS COPIES .ADX FILES IN FROM THE PHONE.");
+#else
         off += (size_t)snprintf(buf + off, n - off, "FOLDER: NO CUSTOM TRACKS. PUT .ADX FILES IN CUSTOM_TRACKS IN THE APP FOLDER.");
+#endif
     if (s_custom_invalid > 0)
         off += (size_t)snprintf(buf + off, n - off, "\n%d FILE(S) SKIPPED: NOT VALID ADX.", s_custom_invalid);
     if (s_custom_capped)
@@ -1573,8 +1578,42 @@ static const char *custom_status(intptr_t a, char *buf, size_t n)
         snprintf(buf + off, n - off, "\nNOTHING LATCHED.");
     return buf;
 }
+#define CUSTOM_RULES "ONLY REAL CRI ADX FILES ARE LISTED: THE GAME DECODES ADX ITSELF, AND A FILE THAT IS NOT ADX CAN RAISE ITS DISC ERROR, SO ANYTHING ELSE IS KEPT OUT. LOOPS COME FROM THE FILE'S OWN HEADER, SO CONVERT WITH LOOP POINTS SET (VGAUDIO ENCODES ADX AND WRITES THEM). A PICK RIDES ON THE GAME'S SET 01A STREAM, WHICH IS WHY THE GAME'S OWN MUSIC DISPLAY CALLS IT SET 01A WHILE YOUR FILE PLAYS."
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* Android: the folder as a computer over USB shows it, from Android/
+ * on, in capitals like every other value (the Switch's reads
+ * SDMC:/SWITCH/...). */
 static const char *custom_about(intptr_t a, char *buf, size_t n)
-{ (void)a; snprintf(buf, n, "CUSTOM TRACKS ARE YOUR OWN .ADX FILES, READ FROM THE CUSTOM_TRACKS FOLDER IN THE APP FOLDER (SDMC:/SWITCH/JSRF-ENCORE/CUSTOM_TRACKS) EACH TIME THE MENU OPENS. ONLY REAL CRI ADX FILES ARE LISTED: THE GAME DECODES ADX ITSELF, AND A FILE THAT IS NOT ADX CAN RAISE ITS DISC ERROR, SO ANYTHING ELSE IS KEPT OUT. LOOPS COME FROM THE FILE'S OWN HEADER, SO CONVERT WITH LOOP POINTS SET (VGAUDIO ENCODES ADX AND WRITES THEM). A PICK RIDES ON THE GAME'S SET 01A STREAM, WHICH IS WHY THE GAME'S OWN MUSIC DISPLAY CALLS IT SET 01A WHILE YOUR FILE PLAYS."); return buf; }
+{
+    const char *d = CUSTOM_DIR, *shown = strstr(d, "/Android/");
+    (void)a;
+    snprintf(buf, n, "CUSTOM TRACKS ARE YOUR OWN .ADX FILES, READ FROM THE CUSTOM_TRACKS FOLDER IN THE APP FOLDER (%s) EACH TIME THE MENU OPENS. ADD CUSTOM TRACKS COPIES FILES IN WITH THE PHONE'S FILE PICKER; A COMPUTER CONNECTED BY USB CAN PUT THEM THERE TOO. " CUSTOM_RULES,
+             shown ? shown + 1 : d);
+    for (char *p = buf; *p; p++)
+        if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+    return buf;
+}
+/* ADD CUSTOM TRACKS closes the menu and asks the app for the phone's
+ * file picker, the way MOVE AND RESIZE CONTROLS asks for the layout
+ * editor (encore_tracks_import_take, read as the menu closes). The app
+ * copies each picked file that reads as ADX into the custom_tracks
+ * folder, and the next open's scan lists it. A phone's file manager
+ * cannot reach that folder (Android/data), so without a computer this
+ * is the way in. */
+static volatile int s_tracks_import;
+static void tracks_import_run(intptr_t a)
+{
+    (void)a;
+    __atomic_store_n(&s_tracks_import, 1, __ATOMIC_RELEASE);
+    xbox_MenuSetOpen(0);
+}
+/* The app's side: was the file picker asked for (taken once). */
+int encore_tracks_import_take(void);
+int encore_tracks_import_take(void) { return __atomic_exchange_n(&s_tracks_import, 0, __ATOMIC_ACQ_REL); }
+#else
+static const char *custom_about(intptr_t a, char *buf, size_t n)
+{ (void)a; snprintf(buf, n, "CUSTOM TRACKS ARE YOUR OWN .ADX FILES, READ FROM THE CUSTOM_TRACKS FOLDER IN THE APP FOLDER (SDMC:/SWITCH/JSRF-ENCORE/CUSTOM_TRACKS) EACH TIME THE MENU OPENS. " CUSTOM_RULES); return buf; }
+#endif
 
 /* ── District soundtracks: an assignment per free-skate area ─────────
  * One assignment for each area of jsrf_maps.h -- the same 14
@@ -1772,6 +1811,9 @@ static const DkRow k_music_rows[] = {
     INFO("TRACK STATUS", "What is playing now, and what you have staged or latched.", track_status),
     INFO("ABOUT TRACKS", "How a track pick takes effect.", track_about),
     SECTION("CUSTOM TRACKS"),
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    BUTTON("ADD CUSTOM TRACKS", "Closes this menu and opens the phone's file picker: pick one or more .adx files and they are copied into the custom_tracks folder. Open this menu again to play them. A file that is not ADX is left out, and the app says so.", tracks_import_run, NULL),
+#endif
     CHOICEA("PLAY A CUSTOM TRACK", "Play one of your own .adx files from the custom_tracks folder in the app folder. Left and right stage a pick; open the list and select it to play it. It starts at the next in-play moment and runs until the game changes the music itself. Picking a custom track also resets the DJ mix to USE AREA MIX. This session only.", custom_get, custom_set, s_custom_names, 0, custom_avail),
     INFO("CUSTOM STATUS", "What the custom folder holds, and what you have latched.", custom_status),
     INFO("ABOUT CUSTOM TRACKS", "What a custom track is, and the rules its file has to follow.", custom_about),

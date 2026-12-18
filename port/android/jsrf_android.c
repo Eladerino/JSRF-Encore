@@ -52,6 +52,51 @@ static void mkdir_p(const char *path)
     mkdir(buf, 0755);
 }
 
+/* The custom tracks folder (the menu's Music page, PLAY A CUSTOM TRACK),
+ * made at start beside the settings with a note of what belongs there, as
+ * the Switch launcher does on the card. Written once: a folder the player
+ * has taken over is left alone. port/recomp_manual.c finds the folder from
+ * JSRF_SETTINGS_FILE (recomp_custom_tracks_dir). */
+static void custom_tracks_folder(const char *data)
+{
+    char dir[1024], path[1100];
+    FILE *f;
+    snprintf(dir, sizeof dir, "%s/custom_tracks", data);
+    mkdir_p(dir);
+    snprintf(path, sizeof path, "%s/README.txt", dir);
+    f = fopen(path, "r");
+    if (f) { fclose(f); return; }
+    f = fopen(path, "w");
+    if (!f) return;
+    fputs(
+"Custom tracks for JSRF Encore\n"
+"\n"
+"Put .adx files in this folder. They show up in the menu, under\n"
+"Music, in the CUSTOM TRACKS section, the next time you open it.\n"
+"This folder is Android/data/io.github.eladerino.jsrfencore/files/\n"
+"custom_tracks on the phone's storage. The game's menu can copy files\n"
+"in for you (MUSIC, then ADD CUSTOM TRACKS), and a computer reaches the\n"
+"folder over USB.\n"
+"\n"
+"Only real CRI ADX files work. The game decodes ADX itself, so an\n"
+"MP3 renamed to .adx will not play, and can raise the game's disc\n"
+"error. Convert your audio to ADX first. VGAudio (the VGAudioCli\n"
+"command line tool) encodes ADX and can write loop points.\n"
+"\n"
+"Loops come from the file itself, so set the loop when you convert;\n"
+"looping the whole track is the usual choice. Match the game's own\n"
+"files: 44.1 kHz, stereo, unencrypted.\n"
+"\n"
+"A pick plays through the game's own music changer, riding on the\n"
+"SET 01A stream, and lasts until the game changes the music itself.\n"
+"\n"
+"The name shown for a track (the NOW PLAYING banner) is the file\n"
+"name with the .adx removed and underscores shown as spaces, so\n"
+"name the file what you want shown.\n",
+        f);
+    fclose(f);
+}
+
 /* Lines from the Java side (JsrfActivity: which input devices it counts as
  * controllers). They come before the log is open -- the activity starts
  * before the engine -- so they wait here until jlog_start prints them. */
@@ -232,6 +277,7 @@ int nv_android_main(int argc, char **argv, int (*host)(void))
     snprintf(save, sizeof save, "%s/save", data);
     snprintf(cfg, sizeof cfg, "%s/settings", data);
     mkdir_p(save);
+    custom_tracks_folder(data);
     { int s = cfg_get_int(cfg, "scale", 2);
       snprintf(scale, sizeof scale, "%d", s >= 1 && s <= 4 ? s : 2);
       setenv("RECOMP_GL_SCALE", scale, 0); }
@@ -457,6 +503,32 @@ Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeTouchEditTake(JNIEnv *env
 {
     (void)env; (void)cls;
     return encore_touch_edit_take && encore_touch_edit_take() ? JNI_TRUE : JNI_FALSE;
+}
+
+/* The menu's MUSIC page: whether ADD CUSTOM TRACKS was tapped (taken
+ * once), and the folder the engine reads them from
+ * (recomp_custom_tracks_dir, port/recomp_manual.c), which the app copies
+ * the picked files into. */
+int encore_tracks_import_take(void) __attribute__((weak));
+const char *recomp_custom_tracks_dir(void) __attribute__((weak));
+
+JNIEXPORT jboolean JNICALL
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeTracksImportTake(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    return encore_tracks_import_take && encore_tracks_import_take() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeCustomTracksDir(JNIEnv *env, jclass cls)
+{
+    const char *d = recomp_custom_tracks_dir ? recomp_custom_tracks_dir() : "";
+    (void)cls;
+    /* NewStringUTF takes Java's modified UTF-8, which has no four-byte
+     * characters: a path with one is left to the app's own default. */
+    for (const unsigned char *p = (const unsigned char *)d; *p; p++)
+        if (*p >= 0xF0) { d = ""; break; }
+    return (*env)->NewStringUTF(env, d);
 }
 
 /* A line for the log, from the Java side. */

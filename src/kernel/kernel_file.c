@@ -263,7 +263,11 @@ int xbox_custom_track_armed(void)
     return __atomic_load_n(&s_custom_track_armed, __ATOMIC_ACQUIRE);
 }
 
-#if defined(__SWITCH__)
+/* This claim and the DJ mix's rewrite below run in every POSIX build
+ * (the Switch, Android, Linux and macOS); they were the Switch's alone,
+ * and on Android the Music page's mix and custom picks then fired the
+ * game's own SET 01A. Windows has its own NtCreateFile and neither. */
+#if !defined(_WIN32)
 /* Claim the arm for this open, if it names the carrier stream. The
  * claim is a compare-exchange, so two racing opens cannot both take
  * it; a non-matching open never spends it. Caller guarantees out_n
@@ -304,7 +308,7 @@ static int switch_custom_track_take(const char *path, char *out, size_t out_n)
 }
 #endif
 
-#if defined(__SWITCH__)
+#if !defined(_WIN32)
 /* DJ mixes are whole streams. Redirect only an exact leaf-name match, keep
  * its directory, and leave the default area selection untouched at set 0. */
 static int switch_music_override_path(const char *path, char out[MAX_PATH])
@@ -1248,7 +1252,6 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     uint64_t io_t0_ = io_now_us();
 
     const char* xbox_path = get_xbox_path(ObjectAttributes);
-#if defined(__SWITCH__)
     char music_path[MAX_PATH];
     if (switch_music_override_path(xbox_path, music_path))
         xbox_path = music_path;
@@ -1260,16 +1263,13 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     char custom_path[MAX_PATH];
     int use_custom = !(CreateOptions & XBOX_FILE_DIRECTORY_FILE)
         && switch_custom_track_take(xbox_path, custom_path, sizeof custom_path);
-#endif
     extern int g_xbox_translate_want_dir;
     g_xbox_translate_want_dir = (CreateOptions & XBOX_FILE_DIRECTORY_FILE) ? 1 : 0;
     BOOL tr = xbox_path && xbox_translate_path(xbox_path, host_path, MAX_PATH);
-#if defined(__SWITCH__)
     if (use_custom) {
         snprintf(host_path, MAX_PATH, "%s", custom_path);
         tr = TRUE;
     }
-#endif
     g_xbox_translate_want_dir = 0;
     if (!tr) {
         xbox_log(XBOX_LOG_ERROR, XBOX_LOG_FILE, "NtCreateFile: path translation failed");

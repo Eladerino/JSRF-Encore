@@ -13,6 +13,7 @@ for ES 3.0 and writes its shaders for whatever 3.x the driver gives).
 | `java/.../TouchPadView.java` | the on-screen controls, laid out as on the iPhone (`port/ios/jsrf_ios.m`, NvTouchPad) |
 | `java/.../Settings.java` | the settings file the engine shares (`scale`, `widescreen`, and the Encore menu's TOUCH page: `touch`, `touch_*`, `stick_*`, `touchcam`, `lookspeed`, `lookinv*`) |
 | `java/.../TouchLayout.java` | where a control the layout editor moved is kept (design from Dan's Phantom Tracks `DsPad.java`, with his permission) |
+| `java/.../CustomTracks.java` | custom tracks: the Encore menu's ADD CUSTOM TRACKS (MUSIC page) opens the phone's file picker, and each picked file that reads as ADX is copied into `files/custom_tracks` |
 | `../../port/android/jsrf_android.c` | the engine's side: the environment (set as the library loads), the log, the folders, the JNI for the unpacker, the controls and the settings |
 | `AndroidManifest.xml`, `res/` | the app |
 | `build_apk.sh` | builds it all with the SDK's own tools (no Gradle) |
@@ -36,7 +37,10 @@ repository.
 The game goes in the app's folder, `Android/data/io.github.eladerino.jsrfencore/files/game`
 (the extracted folder, or unpacked there from a disc image by the first
 screen); its saves are kept there, under `UDATA`, and `Logs/last-run.log`
-beside it. The settings are in `files/settings`.
+beside it. The settings are in `files/settings`, and custom tracks (`.adx`)
+in `files/custom_tracks`: a phone's file manager cannot reach `Android/data`,
+so the menu's ADD CUSTOM TRACKS copies them in from the file picker, and a
+computer over USB can put them there too.
 
 Android-specific choices, all in `port/` and `launcher/android/`:
 

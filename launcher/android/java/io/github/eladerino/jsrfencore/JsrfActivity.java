@@ -1,9 +1,15 @@
 package io.github.eladerino.jsrfencore;
 
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.database.Cursor;
 import android.hardware.input.InputManager;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -12,6 +18,9 @@ import android.widget.RelativeLayout;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.libsdl.app.SDLActivity;
 
@@ -46,6 +55,12 @@ public class JsrfActivity extends SDLActivity
     /* The menu's TOUCH page: whether its MOVE AND RESIZE CONTROLS was tapped
      * (taken once). */
     static native boolean nativeTouchEditTake();
+    /* The menu's MUSIC page: whether ADD CUSTOM TRACKS was tapped (taken
+     * once), and the folder the engine reads custom tracks from. */
+    static native boolean nativeTracksImportTake();
+    static native String nativeCustomTracksDir();
+
+    private static final int PICK_TRACKS = 0x4A53;
 
     private TouchPadView mPad;
     private InputManager mInput;
@@ -191,14 +206,120 @@ public class JsrfActivity extends SDLActivity
     }
 
     /** The menu has closed: the TOUCH page's settings again, and its layout
-     *  editor if MOVE AND RESIZE CONTROLS closed it. */
+     *  editor if MOVE AND RESIZE CONTROLS closed it, or the file picker if
+     *  the MUSIC page's ADD CUSTOM TRACKS did. */
     @Override
     public void onMenuClosed() {
         if (mPad == null) return;
         mPad.loadSettings();
         updateControls();
         updateCamera();
-        if (nativeTouchEditTake()) mPad.startEditing();
+        boolean edit = nativeTouchEditTake();
+        boolean tracks = nativeTracksImportTake();
+        if (edit) mPad.startEditing();
+        else if (tracks) pickTracks();
+    }
+
+    /* ---- custom tracks (the menu's ADD CUSTOM TRACKS) ---- */
+
+    /** Where the engine reads custom tracks (port/recomp_manual.c): the
+     *  app's folder's custom_tracks unless options.txt names another. A
+     *  phone's file manager cannot reach it (Android/data), hence the
+     *  picker. */
+    private File tracksDir() {
+        String d = nativeCustomTracksDir();
+        if (d != null && d.startsWith("/")) return new File(d);
+        return new File(getExternalFilesDir(null), "custom_tracks");
+    }
+
+    /** The phone's file picker, several at once. ADX has no file type of
+     *  its own to ask for, so every file is offered, and only what reads as
+     *  ADX is kept (CustomTracks). */
+    private void pickTracks() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        mPad.reset();
+        try {
+            startActivityForResult(i, PICK_TRACKS);
+        } catch (ActivityNotFoundException e) {
+            dialog().setTitle("Custom tracks")
+                .setMessage("This device has no file picker. A computer connected by USB can put .adx files in "
+                    + tracksDir().getAbsolutePath() + ".")
+                .setPositiveButton("OK", null)
+                .show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_TRACKS || result != RESULT_OK || data == null) return;
+        final List<Uri> picked = new ArrayList<>();
+        ClipData clip = data.getClipData();
+        if (clip != null)
+            for (int k = 0; k < clip.getItemCount(); k++) picked.add(clip.getItemAt(k).getUri());
+        else if (data.getData() != null)
+            picked.add(data.getData());
+        if (picked.isEmpty()) return;
+        final File dir = tracksDir();
+        Toast.makeText(this, picked.size() == 1 ? "Adding the track..." : "Adding " + picked.size() + " tracks...",
+                Toast.LENGTH_SHORT).show();
+        /* Off the main thread: a file from a cloud drive is downloaded as
+         * it is read. */
+        new Thread(() -> {
+            int added = 0;
+            StringBuilder left = new StringBuilder();
+            for (Uri u : picked) {
+                String name = displayName(u);
+                CustomTracks.Result r;
+                try (InputStream in = getContentResolver().openInputStream(u)) {
+                    r = in == null ? new CustomTracks.Result(null, "it could not be opened")
+                                   : CustomTracks.copy(in, name, dir);
+                } catch (Exception e) {
+                    r = new CustomTracks.Result(null, "it could not be copied ("
+                            + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + ")");
+                }
+                if (r.saved != null) added++;
+                else left.append("\n").append(name).append(": ").append(r.why);
+            }
+            final int n = added;
+            final String why = left.toString();
+            /* Counts only: logs end up in public issues, and a file's name
+             * is the player's own. */
+            nativeLog("[CUSTOM] app: " + n + " of " + picked.size() + " picked file(s) added to the custom_tracks folder");
+            runOnUiThread(() -> tracksAdded(n, why));
+        }, "JSRF custom tracks").start();
+    }
+
+    /** What the picker's files came to, said once the copy is done. */
+    private void tracksAdded(int added, String left) {
+        if (isFinishing() || isDestroyed()) return;
+        String done = added == 0 ? "No track was added."
+            : added == 1 ? "1 track added: it is on the menu's MUSIC page, under CUSTOM TRACKS."
+            : added + " tracks added: they are on the menu's MUSIC page, under CUSTOM TRACKS.";
+        if (left.isEmpty()) {
+            Toast.makeText(this, done, Toast.LENGTH_LONG).show();
+            return;
+        }
+        dialog().setTitle("Custom tracks")
+            .setMessage(done + "\n\nLeft out:" + left
+                + "\n\nOnly real CRI ADX files play: convert your audio first (VGAudio encodes ADX and "
+                + "writes loop points).")
+            .setPositiveButton("OK", null)
+            .show();
+    }
+
+    /** A picked file's own name, as the picker shows it. */
+    private String displayName(Uri u) {
+        String name = u.getLastPathSegment();
+        try (Cursor c = getContentResolver().query(u, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) name = c.getString(0);
+        } catch (Exception e) {
+            /* keep what the address says */
+        }
+        return name == null ? "track" : name;
     }
 
     /** The gear: the Encore menu, the same one the Switch build has (its

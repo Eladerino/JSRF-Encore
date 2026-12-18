@@ -1704,6 +1704,44 @@ extern int  xbox_music_mix_override(void);
 extern void xbox_music_mix_select(int set);
 extern void xbox_now_playing_notify_id(uint32_t id);
 
+/* The custom_tracks folder, for the menu's scan (nv2a_dk_menu.c) and
+ * the fires below: on the Switch the one beside the game on the card,
+ * as always; elsewhere JSRF_CUSTOM_TRACKS when set, else the folder the
+ * settings file sits in (JSRF_SETTINGS_FILE: on Android the app's own
+ * folder, getExternalFilesDir, where the launcher makes custom_tracks
+ * and its README), else custom_tracks beside the working directory.
+ * No trailing slash. Worked out once; the environment is the
+ * launcher's, set before the engine starts. */
+const char *recomp_custom_tracks_dir(void)
+{
+#if defined(__SWITCH__)
+    return "sdmc:/switch/jsrf-encore/custom_tracks";
+#else
+    /* The menu's scan and the game thread's fires can both be first to
+     * ask: one writes the path, the other waits the moment that takes
+     * (0 nobody yet, 1 being written, 2 ready). */
+    static char dir[512];
+    static volatile int state;
+    int expected = 0;
+    if (__atomic_load_n(&state, __ATOMIC_ACQUIRE) == 2)
+        return dir;
+    if (__atomic_compare_exchange_n(&state, &expected, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        const char *e = getenv("JSRF_CUSTOM_TRACKS"), *f = getenv("JSRF_SETTINGS_FILE");
+        const char *slash = f ? strrchr(f, '/') : NULL;
+        if (e && *e)
+            snprintf(dir, sizeof dir, "%s", e);
+        else if (slash)
+            snprintf(dir, sizeof dir, "%.*s/custom_tracks", (int)(slash - f), f);
+        else
+            snprintf(dir, sizeof dir, "custom_tracks");
+        __atomic_store_n(&state, 2, __ATOMIC_RELEASE);
+    } else {
+        while (__atomic_load_n(&state, __ATOMIC_ACQUIRE) != 2) { }
+    }
+    return dir;
+#endif
+}
+
 void recomp_custom_track_request(const char *leaf)
 {
     if (!leaf) return;
@@ -1904,8 +1942,7 @@ static int district_custom_leaf_ok(const char *leaf)
     size_t rd;
     long total;
     uint32_t rate, samples;
-    snprintf(path, sizeof path,
-             "sdmc:/switch/jsrf-encore/custom_tracks/%s", leaf);
+    snprintf(path, sizeof path, "%s/%s", recomp_custom_tracks_dir(), leaf);
     f = fopen(path, "rb");
     if (!f) return 0;
     rd = fread(hdr, 1, sizeof hdr, f);
@@ -2703,8 +2740,7 @@ static void music_custom_step(uint32_t flow, double state_at, double now)
         idb8 = *(uint32_t *)(m + sm + 0xB8u);
     }
     __atomic_store_n(&s_menu_custom_seq, recomp_music_now_seq(), __ATOMIC_RELEASE);
-    snprintf(abs, sizeof abs, "sdmc:/switch/jsrf-encore/custom_tracks/%s",
-             s_menu_custom_leaf);
+    snprintf(abs, sizeof abs, "%s/%s", recomp_custom_tracks_dir(), s_menu_custom_leaf);
     xbox_custom_track_arm(abs);
     { uint32_t a[3]; a[0] = 0x3Cu; a[1] = 0; a[2] = 1;
       fprintf(stderr, "[CUSTOM] t=%.2f tid %u esp %08X: PlayBGM(60, 0, 1) -- carrier SET 01A for '%s'; flow state %u mission %08X, was id9c %08X idb8 %08X\n",
@@ -2852,8 +2888,7 @@ static void music_district_step(uint32_t flow, double state_at, double now)
             xbox_music_mix_select(0);
             fprintf(stderr, "[DISTRICT] file override -> USE AREA MIX (a mix rewrites the carrier stream)\n");
         }
-        snprintf(abs, sizeof abs,
-                 "sdmc:/switch/jsrf-encore/custom_tracks/%s", leaf);
+        snprintf(abs, sizeof abs, "%s/%s", recomp_custom_tracks_dir(), leaf);
         xbox_custom_track_arm(abs);
         { uint32_t a[3]; a[0] = 0x3Cu; a[1] = 0; a[2] = 1;
           fprintf(stderr, "[DISTRICT] t=%.2f tid %u esp %08X: PlayBGM(60, 0, 1) -- carrier SET 01A for assigned '%s', mission %08X\n",
