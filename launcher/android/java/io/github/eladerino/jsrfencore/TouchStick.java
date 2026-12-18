@@ -1,6 +1,7 @@
 /*
  * From Phantom Tracks (engine/android/.../TouchStick.java, Eladerino's commits),
- * GPL-3.0, brought into JSRF Encore unchanged but for the package.
+ * GPL-3.0, brought into JSRF Encore unchanged but for the package and,
+ * in 0.2.8, the floor (JSRF reads the push as it is, with no step up).
  */
 package io.github.eladerino.jsrfencore;
 
@@ -56,7 +57,7 @@ final class TouchStick {
     // How a push feels. The games stand still below GAME_DEAD, then walk, then run (their own points: ph_pad_hooks.cpp,
     // st_stick.cpp), so a push past the player's dead zone starts at GAME_DEAD, and `bend` moves it along from there.
     static final float GAME_DEAD = 0.25f;
-    private float dead = GAME_DEAD, bend = 1f;
+    private float dead = GAME_DEAD, bend = 1f, floor = GAME_DEAD;
 
     /** The part of the travel that does nothing, and the bend of the rest: 1 as pushed, less runs sooner, more later,
      *  0 runs at any push. */
@@ -64,6 +65,10 @@ final class TouchStick {
         this.dead = Math.max(0f, Math.min(0.9f, dead));
         this.bend = Math.max(0f, bend);
     }
+
+    /** Where a push just past the dead zone starts: GAME_DEAD for the games above, 0 for a game that takes the push
+     *  as it comes (JSRF: with no dead zone and a bend of 1 the game gets the thumb's push unchanged). */
+    void floor(float f) { floor = Math.max(0f, Math.min(0.9f, f)); }
 
     /** A floating centre follows a thumb that goes past the rim (or stays where it landed). */
     void follow(boolean on) { follows = on; }
@@ -76,7 +81,7 @@ final class TouchStick {
         final float d = (float) Math.hypot(x, y);
         if (d <= dead || d == 0f) return 0f;
         final float past = Math.min(1f, (d - dead) / (1f - dead));
-        return (GAME_DEAD + (1f - GAME_DEAD) * (float) Math.pow(past, bend)) / d;
+        return (floor + (1f - floor) * (float) Math.pow(past, bend)) / d;
     }
 
     /** The centre while held (window pixels). */

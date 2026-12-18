@@ -124,4 +124,16 @@ public class TouchStickTest {
         s.move(360, 670);  // (a late move of a finger already gone)
         push(s, 0, 0);
     }
+
+    @Test
+    public void withNoFloorNoDeadZoneAndNoBendTheGameGetsThePushUnchanged() {
+        final TouchStick s = at(260, 670, false);
+        s.floor(0f);
+        s.feel(0f, 1f);
+        s.move(290, 630);
+        assertEquals(s.x(), s.gameX(), E);
+        assertEquals(s.y(), s.gameY(), E);
+        s.feel(0f, 0f);  // (Always: any push is a full one)
+        assertEquals(1f, (float) Math.hypot(s.gameX(), s.gameY()), E);
+    }
 }

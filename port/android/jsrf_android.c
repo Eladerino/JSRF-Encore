@@ -447,6 +447,18 @@ Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeMenuTouch(JNIEnv *env, jc
     if (encore_menu_touch) encore_menu_touch(fx, fy, down ? 1 : 0);
 }
 
+/* The menu's TOUCH page (nv2a_dk_menu.c): whether MOVE AND RESIZE
+ * CONTROLS was tapped (taken once); the app reads the page's settings
+ * from the settings file each time the menu closes. */
+int encore_touch_edit_take(void) __attribute__((weak));
+
+JNIEXPORT jboolean JNICALL
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeTouchEditTake(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    return encore_touch_edit_take && encore_touch_edit_take() ? JNI_TRUE : JNI_FALSE;
+}
+
 /* A line for the log, from the Java side. */
 JNIEXPORT void JNICALL
 Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeLog(JNIEnv *env, jclass cls, jstring line)

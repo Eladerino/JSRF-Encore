@@ -969,11 +969,17 @@ void build_menu(int fb_w, int fb_h)
      * own thin bar. */
     ImGui::GetStyle().ScrollbarSize = touch ? 24.0f * u : 12.0f;
     ImGui::GetIO().ConfigScrollbarScrollByPage = !touch;
+    /* Touch: every row, box and choice is a finger's height (about
+     * 40 dp with an 18 dp type), not the pad screen's thin frame;
+     * the pad screen keeps the values set up in the style above. */
+    ImGui::GetStyle().FramePadding = touch ? ImVec2(10.0f * u, 11.0f * u) : ImVec2(10.0f, 6.0f);
+    ImGui::GetStyle().ItemSpacing = touch ? ImVec2(12.0f * u, 8.0f * u) : ImVec2(12.0f, 8.0f);
+    ImGui::GetStyle().GrabMinSize = touch ? 28.0f * u : 12.0f;  /* 12: ImGui's own, which the pad screen keeps */
     /* A touch panel's close button sits at the header's right end,
      * clear of the frame's cut corner, with SETTINGS and the frame's
      * bar marks moved in beside it (Phantom Tracks' header has its
      * close button in the same place). */
-    const float close_sz = touch ? 40.0f * u : 0.0f;
+    const float close_sz = touch ? 48.0f * u : 0.0f;
     const float close_inset = touch ? 14.0f * u : 0.0f;  /* the cut corner's reach */
     const float close_room = touch ? close_sz + close_inset + 14.0f * u : 0.0f;
     if (touch) {
@@ -1202,7 +1208,7 @@ void build_menu(int fb_w, int fb_h)
          * gaps depend on the page names' widths; the plates now
          * sit shoulder to shoulder like the rest of the layout.
          * The active tab's orange plate + marker are unchanged. */
-        float pad = 12.0f * u, tab_h = 32.0f * u;
+        float pad = 12.0f * u, tab_h = (touch ? 46.0f : 32.0f) * u;
         float widths[16];
         bool gtext[16];
         const bool skin = dk_menu_skin_ok();
@@ -1372,7 +1378,7 @@ void build_menu(int fb_w, int fb_h)
      * under them (the focused row's name and words, scrolled by a
      * drag when they run long). A pad screen keeps rows and help
      * side by side. */
-    const float help_strip = touch ? std::fmin(body_all * 0.30f, 150.0f * u) : 0.0f;
+    const float help_strip = touch ? std::fmin(body_all * 0.24f, 110.0f * u) : 0.0f;
     const float body_h = touch ? body_all - help_strip - ImGui::GetStyle().ItemSpacing.y : body_all;
     const float rows_w = touch ? ImGui::GetContentRegionAvail().x : ImGui::GetContentRegionAvail().x * 0.60f;
     /* A core modal (map jump confirm, cheat warning, ...) is armed.

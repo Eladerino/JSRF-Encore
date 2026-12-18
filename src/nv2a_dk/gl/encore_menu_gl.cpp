@@ -163,10 +163,16 @@ extern "C" float dk_ui_touch_scale(int fb_w, int fb_h)
     if (density > 0.0f) {
         float d = density;
         if (screen_short > 0 && fb_short > 0) d *= float(fb_short) / float(screen_short);
-        const float want = d * 15.0f / 17.0f;
+        /* The type at 18 dp (it is 17 design pixels), so a row with
+         * its touch padding is about 40 dp and a row and its gap
+         * about 48 dp, a finger's width (0.2.8: 15 dp before was too
+         * small to hit). */
+        const float want = d * 18.0f / 17.0f;
         if (want > u) u = want;
     }
-    const float fit = float(fb_short) / 470.0f;
+    /* Never so large that the short side holds less than 370 design
+     * pixels (about five rows under the tabs on a phone held flat). */
+    const float fit = float(fb_short) / 370.0f;
     if (u > fit) u = fit;
     if (u < 1.0f) u = 1.0f;
     return u;

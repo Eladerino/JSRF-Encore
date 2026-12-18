@@ -181,7 +181,8 @@ static void cfg_set(const char *key, int val)
 int  encore_cfg_get(const char *key, int def);
 void encore_cfg_set(const char *key, int val);
 int  encore_cfg_get(const char *key, int def) { return cfg_get(key, def); }
-void encore_cfg_set(const char *key, int val) { cfg_set(key, val); }
+static void touch_forget(void);
+void encore_cfg_set(const char *key, int val) { cfg_set(key, val); touch_forget(); }
 #endif
 
 /* options.txt: the file beside the settings file. val NULL drops the
@@ -950,6 +951,102 @@ static const DkRow k_controller_rows[] = {
     CHECK("NINTENDO LAYOUT (A/B, X/Y)", "The face buttons by their printed names: A does what A says, and B what B says. The game's own prompts are drawn for an Xbox pad and do not move. Applies at once; kept in the settings file and options.txt.", layout_get, layout_set_row),
     CHECKA_NS("BOTH STICKS IN GAME MENUS (RESTART)", "The left and the right sticks both move through the game's own menus. Takes effect from the next start; kept in options.txt.", sw_get, sw_set, SW_STICKBOTH),
 };
+
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* Touch (Android only): the on-screen controls, the way Phantom Tracks'
+ * Touch controls page has them (its design is Dan's, used with his
+ * leave and credited in the README). Every row is a number in the
+ * settings file; the app (TouchPadView.java) reads them again each
+ * time the menu closes. MOVE AND RESIZE CONTROLS closes the menu and
+ * asks the app for its layout editor (encore_touch_edit_take). */
+typedef struct { const char *key; int def; int base; } TouchKey;
+enum { TK_SHOW, TK_OPACITY, TK_SIZE, TK_SWAP, TK_VIBRATE, TK_FLOAT, TK_SSIZE, TK_PUSH,
+       TK_DEAD, TK_RUN, TK_FOLLOW, TK_HIDE, TK_CAM, TK_LOOK, TK_INVX, TK_INVY, TK_COUNT };
+/* base: what the first choice is stored as (look speed is kept 1..5). */
+static const TouchKey k_touch_keys[TK_COUNT] = {
+    [TK_SHOW]    = { "touch", 1, 0 },
+    [TK_OPACITY] = { "touch_opacity", 1, 0 },
+    [TK_SIZE]    = { "touch_size", 1, 0 },
+    [TK_SWAP]    = { "touch_swap", 0, 0 },
+    [TK_VIBRATE] = { "touch_vibrate", 1, 0 },
+    [TK_FLOAT]   = { "stick_float", 1, 0 },
+    [TK_SSIZE]   = { "stick_size", 1, 0 },
+    [TK_PUSH]    = { "stick_push", 1, 0 },
+    [TK_DEAD]    = { "stick_dead", 0, 0 },
+    [TK_RUN]     = { "stick_run", 1, 0 },
+    [TK_FOLLOW]  = { "stick_follow", 1, 0 },
+    [TK_HIDE]    = { "stick_hide", 0, 0 },
+    [TK_CAM]     = { "touchcam", 0, 0 },
+    [TK_LOOK]    = { "lookspeed", 3, 1 },
+    [TK_INVX]    = { "lookinvx", 0, 0 },
+    [TK_INVY]    = { "lookinvy", 0, 0 },
+};
+/* Read once per key, then from here: the rows are drawn every frame. */
+static int s_touch_val[TK_COUNT];
+static int s_touch_read;
+static volatile int s_touch_edit;
+static void touch_load(void)
+{
+    if (s_touch_read) return;
+    for (int i = 0; i < TK_COUNT; i++)
+        s_touch_val[i] = cfg_get(k_touch_keys[i].key, k_touch_keys[i].def) - k_touch_keys[i].base;
+    s_touch_read = 1;
+}
+static int  touch_get(intptr_t a) { touch_load(); return s_touch_val[a]; }
+static void touch_set(intptr_t a, int v)
+{
+    touch_load();
+    s_touch_val[a] = v;
+    cfg_set(k_touch_keys[a].key, v + k_touch_keys[a].base);
+}
+static int touch_shown(intptr_t a) { (void)a; touch_load(); return s_touch_val[TK_SHOW] != 0; }
+static int touch_floating(intptr_t a) { (void)a; touch_load(); return s_touch_val[TK_SHOW] && s_touch_val[TK_FLOAT] == 1; }
+static int touch_cam_on(intptr_t a) { (void)a; touch_load(); return s_touch_val[TK_CAM] != 2; }
+static void touch_edit_run(intptr_t a)
+{
+    (void)a;
+    __atomic_store_n(&s_touch_edit, 1, __ATOMIC_RELEASE);
+    xbox_MenuSetOpen(0);
+}
+/* The app's side: was the layout editor asked for (taken once). */
+int encore_touch_edit_take(void);
+int encore_touch_edit_take(void) { return __atomic_exchange_n(&s_touch_edit, 0, __ATOMIC_ACQ_REL); }
+/* Read the file again after a write from the window layer (encore_cfg_set). */
+static void touch_forget(void) { s_touch_read = 0; }
+
+static const char *k_touch_opacity[] = { "85%", "60%", "40%", "25%" };
+static const char *k_touch_size[] = { "SMALL", "NORMAL", "LARGE", "LARGEST" };
+static const char *k_touch_float[] = { "FIXED", "FLOATING" };
+static const char *k_touch_push[] = { "SHORT", "NORMAL", "LONG" };
+static const char *k_touch_dead[] = { "NONE", "SMALL", "LARGE" };
+static const char *k_touch_run[] = { "LATER", "NORMAL", "SOONER", "ALWAYS" };
+static const char *k_touch_cam[] = { "SWIPE", "STICK", "OFF" };
+static const char *k_touch_look[] = { "1", "2", "3", "4", "5" };
+#define TCHECK(lbl, tip, k, en) { lbl, R_CHECK, tip, k, en, touch_get, touch_set, NULL, 0, NULL, NULL, NULL, NULL, 0 }
+#define TCHOICE(lbl, tip, k, ch, en) CHOICEA(lbl, tip, touch_get, touch_set, ch, k, en)
+static const DkRow k_touch_rows[] = {
+    SECTION("ON-SCREEN CONTROLS"),
+    TCHECK("SHOW ON-SCREEN CONTROLS", "The stick and buttons drawn over the game. With a controller connected they step aside by themselves. Kept in the settings file.", TK_SHOW, NULL),
+    BUTTON("MOVE AND RESIZE CONTROLS", "Closes this menu: drag a control to move it, pinch it or use Smaller and Bigger to size it, Hide / show to take it off the screen, then tap Done. Each way you hold the phone keeps its own layout.", touch_edit_run, touch_shown),
+    TCHOICE("OPACITY", "How solid the on-screen controls are.", TK_OPACITY, k_touch_opacity, touch_shown),
+    TCHOICE("SIZE", "How large the on-screen controls are, all together. A control you sized yourself keeps its own size on top of this.", TK_SIZE, k_touch_size, touch_shown),
+    TCHECK("SWAP SIDES", "For left-handed play: the stick on the right and A B X Y on the left. Controls you moved yourself stay where you put them.", TK_SWAP, touch_shown),
+    TCHECK("VIBRATION", "A short buzz when your thumb lands on a button.", TK_VIBRATE, touch_shown),
+    SECTION("LEFT STICK"),
+    TCHOICE("STICK TYPE", "Floating: the stick's centre is wherever your thumb lands on its side of the screen. Fixed: the stick stays where it is drawn, and you can move it with MOVE AND RESIZE CONTROLS.", TK_FLOAT, k_touch_float, touch_shown),
+    TCHOICE("STICK SIZE", "How large the stick is, apart from the other controls.", TK_SSIZE, k_touch_size, touch_shown),
+    TCHOICE("PUSH DISTANCE", "How far your thumb goes for a full push. Short answers at once; Long gives finer control.", TK_PUSH, k_touch_push, touch_shown),
+    TCHOICE("DEAD ZONE", "How far your thumb moves before the skater does. None leaves it to the game's own. Larger if the skater creeps when you only rest your thumb.", TK_DEAD, k_touch_dead, touch_shown),
+    TCHOICE("FULL SPEED", "How soon a push reaches full speed. Normal follows your thumb as it is; Always: any push is a full one.", TK_RUN, k_touch_run, touch_shown),
+    TCHECK("FOLLOW THE THUMB", "The floating stick moves along when your thumb goes past its edge, so turning round is always the same short push. Off: it stays where it started.", TK_FOLLOW, touch_floating),
+    TCHECK("HIDE UNTIL TOUCHED", "The floating stick is drawn only while your thumb is on it.", TK_HIDE, touch_floating),
+    SECTION("TOUCH CAMERA"),
+    TCHOICE("RIGHT HALF OF THE SCREEN", "What the right half does with RIGHT-STICK CAMERA on (Controller page). Swipe: drag to turn the camera, double tap to put it behind you. Stick: a right stick where your thumb lands. Off: the right half is left to the buttons.", TK_CAM, k_touch_cam, NULL),
+    TCHOICE("LOOK SPEED", "How far a swipe turns the camera. 3 is the default.", TK_LOOK, k_touch_look, touch_cam_on),
+    TCHECK("INVERT LOOK LEFT AND RIGHT", "A swipe left turns the camera right.", TK_INVX, touch_cam_on),
+    TCHECK("INVERT LOOK UP AND DOWN", "A swipe up tilts the camera down.", TK_INVY, touch_cam_on),
+};
+#endif
 
 /* Cheats */
 static volatile uint32_t s_tp_bits[3];
@@ -2028,7 +2125,12 @@ static const DkRow k_dev_rows[] = {
  * close, which is an info page, not file management. The enum
  * order IS the tab order and the opening page (s_page starts at
  * 0); everything else names pages through the enum. */
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* Android: TOUCH, the on-screen controls, follows the controller's page. */
+enum { PG_DISPLAY, PG_GRAPHICS, PG_CONTROLLER, PG_TOUCH, PG_CHEATS, PG_MUSIC, PG_DEV, PG_INFO, PG_COUNT };
+#else
 enum { PG_DISPLAY, PG_GRAPHICS, PG_CONTROLLER, PG_CHEATS, PG_MUSIC, PG_DEV, PG_INFO, PG_COUNT };
+#endif
 #if defined(XBOXRECOMP_ENCORE_MENU)
 #define DK_PAGES_CONST            /* filtered once for Android, below */
 #else
@@ -2038,6 +2140,9 @@ static DK_PAGES_CONST DkPage k_pages[PG_COUNT] = {
     [PG_DISPLAY]    = { "DISPLAY",    k_display_rows,    (int)(sizeof k_display_rows / sizeof k_display_rows[0]) },
     [PG_GRAPHICS]   = { "GRAPHICS",   k_graphics_rows,   (int)(sizeof k_graphics_rows / sizeof k_graphics_rows[0]) },
     [PG_CONTROLLER] = { "CONTROLLER", k_controller_rows, (int)(sizeof k_controller_rows / sizeof k_controller_rows[0]) },
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    [PG_TOUCH]      = { "TOUCH",      k_touch_rows,      (int)(sizeof k_touch_rows / sizeof k_touch_rows[0]) },
+#endif
     [PG_CHEATS]     = { "CHEATS",     k_cheat_rows,      (int)(sizeof k_cheat_rows / sizeof k_cheat_rows[0]) },
     [PG_MUSIC]      = { "MUSIC",      k_music_rows,      (int)(sizeof k_music_rows / sizeof k_music_rows[0]) },
     [PG_DEV]        = { "DEVELOPER",  k_dev_rows,        (int)(sizeof k_dev_rows / sizeof k_dev_rows[0]) },

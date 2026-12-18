@@ -11,7 +11,8 @@ for ES 3.0 and writes its shaders for whatever 3.x the driver gives).
 | `java/.../SetupActivity.java` | the first screen: finds the game in the app's folder, or unpacks a disc image there (`port/ios/xiso.c`, given the picked file as `fd:N`) |
 | `java/.../JsrfActivity.java` | the game: SDL's activity, which calls the engine's `SDL_main`; the on-screen controls while no controller is connected, and the settings (⚙) |
 | `java/.../TouchPadView.java` | the on-screen controls, laid out as on the iPhone (`port/ios/jsrf_ios.m`, NvTouchPad) |
-| `java/.../Settings.java` | the settings file the engine shares (`scale`, `widescreen`, `touch`) |
+| `java/.../Settings.java` | the settings file the engine shares (`scale`, `widescreen`, and the Encore menu's TOUCH page: `touch`, `touch_*`, `stick_*`, `touchcam`, `lookspeed`, `lookinv*`) |
+| `java/.../TouchLayout.java` | where a control the layout editor moved is kept (design from Dan's Phantom Tracks `DsPad.java`, with his permission) |
 | `../../port/android/jsrf_android.c` | the engine's side: the environment (set as the library loads), the log, the folders, the JNI for the unpacker, the controls and the settings |
 | `AndroidManifest.xml`, `res/` | the app |
 | `build_apk.sh` | builds it all with the SDK's own tools (no Gradle) |

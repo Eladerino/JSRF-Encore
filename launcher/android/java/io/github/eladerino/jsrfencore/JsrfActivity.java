@@ -43,6 +43,9 @@ public class JsrfActivity extends SDLActivity
     static native boolean nativeMenuIsOpen();
     static native void nativeMenuOpen(boolean on);
     static native void nativeMenuTouch(float fx, float fy, boolean down);
+    /* The menu's TOUCH page: whether its MOVE AND RESIZE CONTROLS was tapped
+     * (taken once). */
+    static native boolean nativeTouchEditTake();
 
     private TouchPadView mPad;
     private InputManager mInput;
@@ -187,8 +190,20 @@ public class JsrfActivity extends SDLActivity
         return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
     }
 
-    /** The gear: the Encore menu, the same one the Switch build has. A build
-     *  without it falls back to the touch settings. */
+    /** The menu has closed: the TOUCH page's settings again, and its layout
+     *  editor if MOVE AND RESIZE CONTROLS closed it. */
+    @Override
+    public void onMenuClosed() {
+        if (mPad == null) return;
+        mPad.loadSettings();
+        updateControls();
+        updateCamera();
+        if (nativeTouchEditTake()) mPad.startEditing();
+    }
+
+    /** The gear: the Encore menu, the same one the Switch build has (its
+     *  TOUCH page holds the on-screen controls' settings and the layout
+     *  editor). A build without it falls back to the app's own dialog. */
     @Override
     public void onSettings() {
         if (!nativeHasMenu()) {
@@ -199,10 +214,9 @@ public class JsrfActivity extends SDLActivity
         nativeMenuOpen(true);
     }
 
-    /** The app's own settings: the touch controls and camera, the
-     *  resolution and widescreen (until the menu carries all of them). */
-    @Override
-    public void onTouchSettings() {
+    /** The app's own settings dialog, for a build without the Encore menu
+     *  only: the menu's DISPLAY, CONTROLLER and TOUCH pages carry all of it. */
+    private void onTouchSettings() {
         final boolean wide = nativeWidescreen();
         final boolean touch = touchPref();
         final boolean rcam = nativeRstickCamera();
