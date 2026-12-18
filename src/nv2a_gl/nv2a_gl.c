@@ -32,6 +32,7 @@
 #include "nv2a_psh.h"
 #include "nv2a_backend.h"
 #include "nv2a_shader_cache.h"
+#include "nv2a_post.h"     /* the picture treatments, drawn in place of the window's blit */
 #if defined(XBOXRECOMP_ENCORE_MENU)
 #include "encore_menu_gl.h"   /* Android: Encore's menu (src/nv2a_dk/gl), same entry points */
 #include "../jsrf_maps.h"
@@ -3098,9 +3099,14 @@ static void sdl_present(GLuint src_fbo, int sw, int sh)
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, src_fbo);
-    glBlitFramebuffer(0, 0, sw, sh,
-                      (ww - dw) / 2, (wh - dh) / 2, (ww - dw) / 2 + dw, (wh - dh) / 2 + dh,
-                      GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    /* With any of the picture treatments on (CRT filter, vignette,
+     * anti-aliasing, sharpen: nv2a_post.c), the frame is drawn through them
+     * into the same rectangle; otherwise -- or on a device the pass's test
+     * card turned away -- the blit, as always. */
+    if (!nv2a_post_present(src_fbo, sw, sh, (ww - dw) / 2, (wh - dh) / 2, dw, dh, ww, wh))
+        glBlitFramebuffer(0, 0, sw, sh,
+                          (ww - dw) / 2, (wh - dh) / 2, (ww - dw) / 2 + dw, (wh - dh) / 2 + dh,
+                          GL_COLOR_BUFFER_BIT, GL_LINEAR);
 #if defined(XBOXRECOMP_ENCORE_MENU)
     /* The picture's rect, top-left origin, for the redrawn HUD. */
     encore_menu_set_pic_rect((ww - dw) / 2, (wh - dh) / 2, dw, dh);
