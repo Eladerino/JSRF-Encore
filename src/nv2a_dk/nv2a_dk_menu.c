@@ -366,6 +366,15 @@ static void layout_set(int on)
     else unsetenv("RECOMP_NINTENDO_LAYOUT");
 }
 
+/* For the window layer on Android (nv2a_gl.c), which keeps F7 and the
+ * app's own settings: one store for these, the menu's. */
+void nv2a_dk_menu_set_rstick_camera(int mode);
+void nv2a_dk_menu_set_rstick_ease(int on);
+void nv2a_dk_menu_set_nintendo_layout(int on);
+void nv2a_dk_menu_set_rstick_camera(int mode) { rcam_set_mode(mode); }
+void nv2a_dk_menu_set_rstick_ease(int on) { rcam_set_ease(on); }
+void nv2a_dk_menu_set_nintendo_layout(int on) { layout_set(on); }
+
 /* ── Modals ──────────────────────────────────────────────────────────
  * One modal at a time. A confirm carries an action and a parameter,
  * run by modal_confirm() when the player presses A. */

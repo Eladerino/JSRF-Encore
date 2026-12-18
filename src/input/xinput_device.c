@@ -529,7 +529,9 @@ void xbox_InputInit(void)
  * is shut, -1 when there is none. Linked in through the renderer. */
 extern int xbox_MenuIsOpen(void);
 #endif
-#if defined(__SWITCH__) && defined(XBOXRECOMP_MENU)
+/* The Switch, and Android with the Encore menu (XBOXRECOMP_ENCORE_MENU):
+ * there a pad's Back or Select opens the same menu the gear does. */
+#if (defined(__SWITCH__) || defined(XBOXRECOMP_ENCORE_MENU)) && defined(XBOXRECOMP_MENU)
 extern void xbox_MenuSetOpen(int on);
 
 /* The menu's button, watched on player one's polls: Minus, which SDL
@@ -592,10 +594,10 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
     memset(analog, 0, sizeof analog);
     memset(axes, 0, sizeof axes);
 
-#if defined(__SWITCH__) && defined(XBOXRECOMP_MENU)
+#if (defined(__SWITCH__) || defined(XBOXRECOMP_ENCORE_MENU)) && defined(XBOXRECOMP_MENU)
     if (dwPort == 0) menu_button_tick(g_pads[0]);
 #endif
-#if defined(__SWITCH__) && defined(XBOXRECOMP_DK_MENU)
+#if (defined(__SWITCH__) || defined(XBOXRECOMP_ENCORE_MENU)) && defined(XBOXRECOMP_DK_MENU)
     if (xbox_MenuIsOpen() > 0) {
         SDL_GameController *c = g_pads[dwPort];
         uint32_t keys = 0;
@@ -655,7 +657,7 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
             if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) out |= XBOX_GAMEPAD_DPAD_RIGHT;
             if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_START))      out |= XBOX_GAMEPAD_START;
             if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_BACK))       out |= XBOX_GAMEPAD_BACK;
-#if defined(__SWITCH__) && defined(XBOXRECOMP_MENU)
+#if (defined(__SWITCH__) || defined(XBOXRECOMP_ENCORE_MENU)) && defined(XBOXRECOMP_MENU)
             out &= ~(WORD)XBOX_GAMEPAD_BACK;   /* Minus is the menu's button */
 #endif
             if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_LEFTSTICK))  out |= XBOX_GAMEPAD_LEFT_THUMB;

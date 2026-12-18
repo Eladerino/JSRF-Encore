@@ -40,6 +40,8 @@ import java.util.Locale;
 final class TouchPadView extends View {
     interface Listener {
         void onSettings();
+        /** The touch controls' own settings (the pill shown with the menu). */
+        void onTouchSettings();
     }
 
     /* The keyboard's bits (nv2a_gl.c, xinput_device.c). */
@@ -80,6 +82,24 @@ final class TouchPadView extends View {
     private final int[] mPillSeq = new int[2];
     private boolean mGearDown;
 
+    /* The Encore menu (native, drawn by the engine) is open: every finger
+     * goes to it as fractions of the view, the pad is hidden, and one pill
+     * in the gear's place opens the touch controls' settings. The engine
+     * can close the menu by itself (its Close row, a tap beside the panel,
+     * Back), so whether it is open is asked a few times a second. */
+    private boolean mMenu;
+    private int mMenuPtr = -1;
+    private boolean mTouchDown;
+    private final RectF mTouchPill = new RectF();
+    private static final String TOUCH = "TOUCH CONTROLS";
+    private final Runnable mMenuPoll = new Runnable() {
+        @Override public void run() {
+            boolean open = JsrfActivity.nativeMenuIsOpen();
+            if (open != mMenu) setMenu(open);
+            mUi.postDelayed(this, mMenu ? 120 : 250);
+        }
+    };
+
     /* The right half: a look finger (Swipe) or a floating right stick (Stick). */
     private final TouchLook mLook = new TouchLook();
     private final TouchStick mRight = new TouchStick();
@@ -105,6 +125,32 @@ final class TouchPadView extends View {
         if (on == mControls) return;
         mControls = on;
         reset();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (JsrfActivity.nativeHasMenu()) mUi.post(mMenuPoll);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        mUi.removeCallbacks(mMenuPoll);
+        super.onDetachedFromWindow();
+    }
+
+    /** Whether the Encore menu is open (see mMenu). */
+    void setMenu(boolean on) {
+        if (on == mMenu) return;
+        if (!on && mMenuPtr >= 0) JsrfActivity.nativeMenuTouch(0f, 0f, false);
+        mMenu = on;
+        mMenuPtr = -1;
+        mTouchDown = false;
+        reset();
+    }
+
+    boolean menuOpen() {
+        return mMenu;
     }
 
     /** The touch camera: whether the camera is on the right stick, what the
@@ -188,6 +234,7 @@ final class TouchPadView extends View {
         pill(mBack, "BACK", 13, W / 2 - 8 * dp, top, true);
         pill(mStart, "START", 13, W / 2 + 8 * dp, top, false);
         pill(mGear, GEAR, 20, mInL + 8 * dp, top, false);
+        pill(mTouchPill, TOUCH, 13, mInL + 8 * dp, top, false);
 
         /* A thumb that starts at the screen's edge is not the system's Back
          * gesture down where the controls are (Android lets an app keep
@@ -229,6 +276,10 @@ final class TouchPadView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
+        if (mMenu) {
+            drawPill(c, mTouchPill, TOUCH, 13, mTouchDown);
+            return;
+        }
         if (mControls) {
             for (int i = 0; i < COUNT; i++) {
                 circle(c, cx[i], cy[i], rad[i], mHeld[i] ? 0.42f : 0.16f, 0.55f);
@@ -309,6 +360,7 @@ final class TouchPadView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int act = e.getActionMasked();
+        if (mMenu) return menuTouch(e, act);
         boolean used = true;
         switch (act) {
         case MotionEvent.ACTION_DOWN:
@@ -335,6 +387,54 @@ final class TouchPadView extends View {
         }
         publish();
         return true;
+    }
+
+    /* With the menu open: the first finger is the menu's pointer (a second
+     * one is ignored until it lifts); a tap on the pill opens the touch
+     * settings instead. */
+    private boolean menuTouch(MotionEvent e, int act) {
+        float w = Math.max(1, getWidth()), h = Math.max(1, getHeight());
+        switch (act) {
+        case MotionEvent.ACTION_DOWN: {
+            float x = e.getX(), y = e.getY();
+            if (near(mTouchPill, x, y, 8 * dp)) {
+                mTouchDown = true;
+                invalidate();
+                return true;
+            }
+            mMenuPtr = e.getPointerId(0);
+            JsrfActivity.nativeMenuTouch(x / w, y / h, true);
+            return true;
+        }
+        case MotionEvent.ACTION_MOVE: {
+            int i = mMenuPtr < 0 ? -1 : e.findPointerIndex(mMenuPtr);
+            if (i >= 0) JsrfActivity.nativeMenuTouch(e.getX(i) / w, e.getY(i) / h, true);
+            return true;
+        }
+        case MotionEvent.ACTION_UP:
+        case MotionEvent.ACTION_POINTER_UP: {
+            int i = e.getActionIndex();
+            if (mTouchDown && act == MotionEvent.ACTION_UP) {
+                mTouchDown = false;
+                invalidate();
+                if (near(mTouchPill, e.getX(i), e.getY(i), 16 * dp) && mListener != null) mListener.onTouchSettings();
+                return true;
+            }
+            if (e.getPointerId(i) == mMenuPtr) {
+                JsrfActivity.nativeMenuTouch(e.getX(i) / w, e.getY(i) / h, false);
+                mMenuPtr = -1;
+            }
+            return true;
+        }
+        case MotionEvent.ACTION_CANCEL:
+            if (mMenuPtr >= 0) JsrfActivity.nativeMenuTouch(0f, 0f, false);
+            mMenuPtr = -1;
+            mTouchDown = false;
+            invalidate();
+            return true;
+        default:
+            return true;
+        }
     }
 
     private boolean down(int id, float x, float y) {

@@ -633,7 +633,19 @@ ImTextureData *register_rgba(const uint8_t *rgba, int w, int h)
 bool dk_menu_skin_init(void)
 {
     if (g_skin_ok) return true;
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    /* Android: the game folder the app unpacked the player's copy
+     * into, which the launcher names in JSRF_GAME_DIR. */
+    {
+        const char *g = getenv("JSRF_GAME_DIR");
+        char root[1024];
+        if (!g || !*g) return false;
+        snprintf(root, sizeof root, "%s/Media/", g);
+        if (!load_core(root)) return false;
+    }
+#else
     if (!load_core("sdmc:/switch/jsrf-encore/game/Media/")) return false;
+#endif
     g_atlas_tex = register_rgba(g_atlas, kAtlasW, kAtlasH);
     g_font_tex = register_rgba(g_font, 256, 256);
     free(g_atlas);

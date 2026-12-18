@@ -34,6 +34,11 @@
 #define JSRF_VERSION "dev"
 #endif
 
+/* The menu's Info page and the debug server name the build by this, as
+ * port/switch/jsrf_switch.c does on the Switch. */
+const char *recomp_version(void);
+const char *recomp_version(void) { return JSRF_VERSION; }
+
 #define TAG "JSRF"
 
 static void mkdir_p(const char *path)
@@ -329,6 +334,43 @@ Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeSetRstickCamera(JNIEnv *e
 {
     (void)env; (void)cls;
     nv_window_request_rstick_camera(on ? 1 : 0);
+}
+
+/* The Encore menu (src/nv2a_dk/gl): opened by the on-screen gear, and
+ * while it is open the activity hands it every finger, as fractions of
+ * the view (0..1), instead of the pad. Weak, so a build without the
+ * menu still links and the gear falls back to the app's own settings. */
+int  xbox_MenuIsOpen(void) __attribute__((weak));
+void encore_menu_request_open(int on) __attribute__((weak));
+void encore_menu_touch(float fx, float fy, int down) __attribute__((weak));
+
+JNIEXPORT jboolean JNICALL
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeHasMenu(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    return encore_menu_request_open && encore_menu_touch ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeMenuIsOpen(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    return xbox_MenuIsOpen && xbox_MenuIsOpen() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeMenuOpen(JNIEnv *env, jclass cls, jboolean on)
+{
+    (void)env; (void)cls;
+    if (encore_menu_request_open) encore_menu_request_open(on ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_eladerino_jsrfencore_JsrfActivity_nativeMenuTouch(JNIEnv *env, jclass cls,
+                                                                 jfloat fx, jfloat fy, jboolean down)
+{
+    (void)env; (void)cls;
+    if (encore_menu_touch) encore_menu_touch(fx, fy, down ? 1 : 0);
 }
 
 /* A line for the log, from the Java side. */

@@ -32,7 +32,9 @@
 #include <cstring>
 #include <ctime>
 
+#if defined(__SWITCH__)
 #include <switch.h>
+#endif
 
 #include "imgui.h"
 #include "imgui_internal.h"  // SetFocusID: the nav focus restore (see note_focus)
@@ -43,6 +45,16 @@
 #include "dk_hudkit.h"
 
 #if defined(XBOXRECOMP_DK_MENU)
+
+/* Host hooks for a touch screen (Android, src/nv2a_dk/gl): weak, so
+ * the Switch build, which has neither, pays a null check. The panel
+ * hook places the menu's window (Android docks it to the right side,
+ * the game visible beside it); the pointer hook hands over the finger
+ * (position in framebuffer pixels, down 1/0) once a frame. */
+extern "C" {
+__attribute__((weak)) void dk_ui_menu_panel(int fb_w, int fb_h, float *x, float *y, float *w, float *h);
+__attribute__((weak)) int  dk_ui_pointer(float *x, float *y, int *down);
+}
 
 namespace {
 
@@ -116,6 +128,7 @@ int g_restore_row = -1;  // a focus restore is pending for this row
 int g_restore_age = 0;   // frames the pending restore has gone unmet
 int g_first_enabled = -1;  // this frame's first enabled row (restore fallback)
 bool g_reopen = false;   // the frame stream resumed after a gap: the menu was shut
+ImVec2 g_panel_min, g_panel_max;  // the menu window's rect, this frame (touch: tap outside closes)
 int g_choice_row = -1;   // the row whose choice popup is open or opening
 bool g_choice_fresh = false;
 ImVec2 g_choice_anchor;
@@ -155,6 +168,26 @@ ChoiceBox choice_box(float row_y0, float row_y1, float list_h,
  * kept by the system, so the atlas does not own it. */
 bool load_font(ImGuiIO &io)
 {
+#if !defined(__SWITCH__)
+    /* Android: the phone's own system font, read where the system
+     * keeps it; nothing ships with the app. The first that loads. */
+    static const char *const k_fonts[] = {
+        "/system/fonts/Roboto-Regular.ttf",
+        "/system/fonts/RobotoStatic-Regular.ttf",
+        "/system/fonts/NotoSans-Regular.ttf",
+        "/system/fonts/DroidSans.ttf",
+    };
+    for (const char *path : k_fonts) {
+        FILE *f = fopen(path, "rb");
+        if (!f) continue;
+        fclose(f);
+        if (io.Fonts->AddFontFromFileTTF(path, 17.0f)) {
+            fprintf(stderr, "[MENU] imgui font: %s\n", path);
+            return true;
+        }
+    }
+    return false;
+#else
     if (R_SUCCEEDED(plInitialize(PlServiceType_User))) {
         PlFontData font;
         if (R_SUCCEEDED(plGetSharedFontByType(&font, PlSharedFontType_Standard))) {
@@ -167,6 +200,7 @@ bool load_font(ImGuiIO &io)
         }
     }
     return false;
+#endif
 }
 
 void setup_fonts(ImGuiIO &io)
@@ -328,6 +362,59 @@ void feed_input(ImGuiIO &io, uint32_t buttons)
 
 /* A plate that is pure decoration (the footer keys, HELP):
  * a styled button the pad can never land on. */
+/* The finger as ImGui's mouse (touch source), from the host's
+ * pointer hook. A press that moves past a few pixels turns into a
+ * drag that scrolls the window it started on, and is then taken
+ * away from ImGui so the row under it is not chosen on release. A
+ * tap that starts and ends outside the panel, with no list or modal
+ * up, shuts the menu, as Phantom Tracks' side panel does. */
+void feed_pointer(ImGuiIO &io)
+{
+    static bool was_down, dragging, outside;
+    static ImVec2 at_down, last;
+    static ImGuiWindow *drag_win;
+    float x = 0.0f, y = 0.0f;
+    int down = 0;
+    if (!dk_ui_pointer || !dk_ui_pointer(&x, &y, &down))
+        return;
+    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+    const ImVec2 p(x, y);
+    if (down && !was_down) {
+        at_down = last = p;
+        dragging = false;
+        outside = p.x < g_panel_min.x || p.x > g_panel_max.x || p.y < g_panel_min.y || p.y > g_panel_max.y;
+        drag_win = ImGui::GetCurrentContext()->HoveredWindow;
+        io.AddMousePosEvent(x, y);
+        io.AddMouseButtonEvent(0, true);
+    } else if (down) {
+        const float u = io.DisplaySize.y >= 1000.0f ? 1.5f : 1.0f;
+        if (!dragging && std::fabs(p.y - at_down.y) > 12.0f * u && drag_win && drag_win->ScrollMax.y > 0.0f) {
+            dragging = true;
+            /* Off the panel and up: nothing is chosen on release. */
+            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+            io.AddMouseButtonEvent(0, false);
+        }
+        if (dragging) {
+            ImGui::SetScrollY(drag_win, drag_win->Scroll.y - (p.y - last.y));
+        } else {
+            io.AddMousePosEvent(x, y);
+        }
+        last = p;
+    } else if (was_down) {
+        if (!dragging) {
+            io.AddMousePosEvent(x, y);
+            io.AddMouseButtonEvent(0, false);
+            const bool out_now = p.x < g_panel_min.x || p.x > g_panel_max.x || p.y < g_panel_min.y || p.y > g_panel_max.y;
+            if (outside && out_now && g_choice_row < 0 && dk_menu_modal_action() == DK_ACT_NONE
+                && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+                xbox_MenuSetOpen(0);
+        }
+        dragging = false;
+        drag_win = nullptr;
+    }
+    was_down = down != 0;
+}
+
 void plate(const char *label, ImVec2 size, ImVec4 bg, ImVec4 fg)
 {
     ImGui::PushStyleColor(ImGuiCol_Button, bg);
@@ -787,8 +874,12 @@ void build_menu(int fb_w, int fb_h)
         }
     }
 
-    const float pw = fb_w * 0.86f, ph = fb_h * 0.86f;
-    ImGui::SetNextWindowPos(ImVec2((fb_w - pw) * 0.5f, (fb_h - ph) * 0.5f), ImGuiCond_Always);
+    float pw = fb_w * 0.86f, ph = fb_h * 0.86f;
+    float px = (fb_w - pw) * 0.5f, py = (fb_h - ph) * 0.5f;
+    if (dk_ui_menu_panel) dk_ui_menu_panel(fb_w, fb_h, &px, &py, &pw, &ph);
+    g_panel_min = ImVec2(px, py);
+    g_panel_max = ImVec2(px + pw, py + ph);
+    ImGui::SetNextWindowPos(ImVec2(px, py), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Always);
     /* GRAFFITI v4: ImGui's own field (the skin's teal, rounded) is
      * switched off and the window is drawn as one HUD plate below. */
@@ -2592,6 +2683,7 @@ void dk_imgui_menu_frame(uint32_t buttons, int fb_w, int fb_h)
     g_hold_l = buttons & DK_MENU_LEFT ? g_hold_l + io.DeltaTime : 0.0f;
     g_hold_r = buttons & DK_MENU_RIGHT ? g_hold_r + io.DeltaTime : 0.0f;
     feed_input(io, buttons);
+    feed_pointer(io);
     ImGui::NewFrame();
     /* No redrawn HUD under the settings menu. */
     s_hud_top_x = 0.0f;

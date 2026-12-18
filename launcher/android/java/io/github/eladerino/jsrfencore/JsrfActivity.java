@@ -37,6 +37,12 @@ public class JsrfActivity extends SDLActivity
     static native void nativeTouchRstick(int x, int y, boolean on);
     static native String nativeVersion();
     static native void nativeLog(String line);
+    /* The Encore menu (src/nv2a_dk/gl): opened from the gear; while it is
+     * open the pad hands it every finger. */
+    static native boolean nativeHasMenu();
+    static native boolean nativeMenuIsOpen();
+    static native void nativeMenuOpen(boolean on);
+    static native void nativeMenuTouch(float fx, float fy, boolean down);
 
     private TouchPadView mPad;
     private InputManager mInput;
@@ -181,8 +187,22 @@ public class JsrfActivity extends SDLActivity
         return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
     }
 
+    /** The gear: the Encore menu, the same one the Switch build has. A build
+     *  without it falls back to the touch settings. */
     @Override
     public void onSettings() {
+        if (!nativeHasMenu()) {
+            onTouchSettings();
+            return;
+        }
+        mPad.setMenu(true);
+        nativeMenuOpen(true);
+    }
+
+    /** The app's own settings: the touch controls and camera, the
+     *  resolution and widescreen (until the menu carries all of them). */
+    @Override
+    public void onTouchSettings() {
         final boolean wide = nativeWidescreen();
         final boolean touch = touchPref();
         final boolean rcam = nativeRstickCamera();

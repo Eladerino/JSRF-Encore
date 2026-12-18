@@ -32,7 +32,10 @@
 #include "nv2a_psh.h"
 #include "nv2a_backend.h"
 #include "nv2a_shader_cache.h"
-#if defined(XBOXRECOMP_MENU)
+#if defined(XBOXRECOMP_ENCORE_MENU)
+#include "encore_menu_gl.h"   /* Android: Encore's menu (src/nv2a_dk/gl), same entry points */
+#include "../jsrf_maps.h"
+#elif defined(XBOXRECOMP_MENU)
 #include "menu_sdl.h"   /* the in-game menu (src/menu), drawn over this window */
 #include "../jsrf_maps.h"
 #endif
@@ -1534,7 +1537,7 @@ static void pres_start(void);        /* the presenter, below */
 static void sdl_menu_init(void);     /* the menu bar, below */
 static int  sdl_cfg_get(const char *key, int def);   /* the settings file, below */
 #endif
-#if defined(XBOXRECOMP_MENU)
+#if defined(XBOXRECOMP_MENU) && !defined(XBOXRECOMP_ENCORE_MENU)
 static void sdl_menu_register(void);   /* this window's in-game menu rows, below */
 #endif
 int nv_window_pref_vsync(void);        /* the vsync preference, below */
@@ -1656,7 +1659,9 @@ static int gl_init(uint32_t w, uint32_t h)
     xbox_MenuInit(g_window, g_sdl_ctx,
                   (const char *)glGetString(GL_RENDERER),
                   (const char *)glGetString(GL_VERSION));
+#if !defined(XBOXRECOMP_ENCORE_MENU)
     sdl_menu_register();
+#endif
 #endif
 
     return gl_init_common(w, h);
@@ -1772,8 +1777,18 @@ int nv_window_pref_widescreen(void) { return sdl_cfg_get("widescreen", 0) != 0; 
  * rstick_locked= key from v0.3.0's short-lived locked mode reads as
  * tracking; nothing writes it any more. Asked every frame, so the file
  * is read once. */
-static volatile int g_rstick_cam = -1;
 int nv_window_pref_rstick_camera(void);
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* The Encore menu (src/nv2a_dk/nv2a_dk_menu.c) owns these three
+ * preferences on Android, with the same keys in the same file; the
+ * window layer's own changes (F7, the app's settings) go through it,
+ * so the menu and the window never hold two different answers. */
+void nv2a_dk_menu_set_rstick_camera(int mode);
+void nv2a_dk_menu_set_rstick_ease(int on);
+void nv2a_dk_menu_set_nintendo_layout(int on);
+static void nv_window_set_rstick_camera(int mode) { nv2a_dk_menu_set_rstick_camera(mode); }
+#else
+static volatile int g_rstick_cam = -1;
 int nv_window_pref_rstick_camera(void)
 {
     if (g_rstick_cam < 0)
@@ -1789,11 +1804,15 @@ static void nv_window_set_rstick_camera(int mode)
     fprintf(stderr, "[WIN] the right stick: %s\n", g_rstick_cam == 2 ? "the camera, tracking"
                     : g_rstick_cam ? "the camera" : "the game's (camera off)");
 }
+#endif
 /* Whether the camera turn eases back behind the skater when the stick is
  * let go (port/recomp_manual.c): kept as rstick_easeback=, and off unless
  * turned on -- on the Switch the held view is the point (see there). */
-static volatile int g_rstick_ease = -1;
 int nv_window_pref_rstick_ease(void);
+#if defined(XBOXRECOMP_ENCORE_MENU)
+static void nv_window_set_rstick_ease(int on) { nv2a_dk_menu_set_rstick_ease(on); }
+#else
+static volatile int g_rstick_ease = -1;
 int nv_window_pref_rstick_ease(void)
 {
     if (g_rstick_ease < 0) g_rstick_ease = sdl_cfg_get("rstick_easeback", 1) != 0;
@@ -1805,6 +1824,7 @@ static void nv_window_set_rstick_ease(int on)
     sdl_cfg_set("rstick_easeback", g_rstick_ease);
     fprintf(stderr, "[WIN] the camera eases back when released: %s\n", on ? "on" : "off");
 }
+#endif
 /* Asked for from another thread (the Android app's settings): done at the
  * next sdl_pump, by the thread that owns the window and the settings file. */
 static volatile int g_sdl_want_rcam = -1;
@@ -1821,8 +1841,11 @@ void nv_window_request_rstick_camera(int mode) { g_sdl_want_rcam = mode == 2 ? 2
  * file's nintendo_layout=, as with fps= and skipvol=; the input
  * layer and the menu's pad navigation ask every poll, so a change
  * in the menu applies at once. */
-static volatile int g_nintendo_layout = -1;
 int nv_window_pref_nintendo_layout(void);
+#if defined(XBOXRECOMP_ENCORE_MENU)
+static void nv_window_set_nintendo_layout(int on) { nv2a_dk_menu_set_nintendo_layout(on); }
+#else
+static volatile int g_nintendo_layout = -1;
 int nv_window_pref_nintendo_layout(void)
 {
     if (g_nintendo_layout < 0) {
@@ -1842,6 +1865,7 @@ static void nv_window_set_nintendo_layout(int on)
     fprintf(stderr, "[WIN] the Nintendo layout (A/B, X/Y swapped): %s\n",
             on ? "on" : "off");
 }
+#endif
 
 /* The frame rate in the top-left corner (the menu's Display page): game
  * frames a second over the last half second, drawn by the menu's ImGui
@@ -2258,7 +2282,7 @@ static void sdl_toggle_vsync(void)
     nv_window_set_vsync(!nv_window_pref_vsync());
 }
 
-#if defined(XBOXRECOMP_MENU)
+#if defined(XBOXRECOMP_MENU) && !defined(XBOXRECOMP_ENCORE_MENU)
 #include "menu.h"
 #include "jsrf_maps.h"
 
@@ -3067,6 +3091,10 @@ static void sdl_present(GLuint src_fbo, int sw, int sh)
     glBlitFramebuffer(0, 0, sw, sh,
                       (ww - dw) / 2, (wh - dh) / 2, (ww - dw) / 2 + dw, (wh - dh) / 2 + dh,
                       GL_COLOR_BUFFER_BIT, GL_LINEAR);
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    /* The picture's rect, top-left origin, for the redrawn HUD. */
+    encore_menu_set_pic_rect((ww - dw) / 2, (wh - dh) / 2, dw, dh);
+#endif
 #if defined(XBOXRECOMP_MENU)
     /* The frame rate in the corner: game frames over the last half
      * second, as text only when it changes. */
