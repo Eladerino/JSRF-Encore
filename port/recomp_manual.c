@@ -3705,6 +3705,13 @@ extern uint64_t kernel_flipq_wait_cum_ns(void);
 extern void     kernel_flipq_note_pass_end(uint64_t now_ns);
 extern void     kernel_flipq_snap(FlipqSnap *out);
 extern void     nv2a_backend_queue_flipq_snap(QueueFlipqSnap *out);
+/* The queue (src/kernel/nv2a_backend_queue.c) is built for the Switch's
+ * Deko3D backend only; elsewhere its FLIPQ snapshot reads as all zero. */
+__attribute__((weak)) void nv2a_backend_queue_flipq_snap(QueueFlipqSnap *out);
+__attribute__((weak)) void nv2a_backend_queue_flipq_snap(QueueFlipqSnap *out)
+{
+    memset(out, 0, sizeof *out);
+}
 extern void     kernel_vblank_bypass_stats(uint32_t *waits,
                                            uint32_t *bypassed,
                                            double *late_mean,

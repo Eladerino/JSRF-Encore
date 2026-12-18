@@ -269,7 +269,7 @@ public class JsrfActivity extends SDLActivity
                 + "Start and Back are at the top.\n\n"
                 + "With the camera on the right stick (the settings), a controller's right stick "
                 + "turns the camera around you and it eases back behind you when let go; "
-                + "L trigger puts it straight behind at once.\n\n
+                + "L trigger puts it straight behind at once.\n\n"
                 + "On screen, with the camera on the right stick, the right half turns it too "
                 + "(Touch camera in the settings): Swipe drags the view round, and a double tap "
                 + "puts it straight behind; Stick gives a right stick where your thumb lands; "
