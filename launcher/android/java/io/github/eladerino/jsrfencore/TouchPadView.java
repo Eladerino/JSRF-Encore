@@ -534,8 +534,11 @@ final class TouchPadView extends View {
     private void drawButton(Canvas c, int i, float fill, float line, float text, boolean dashed) {
         circle(c, cx[i], cy[i], rad[i], dashed ? fill : alpha(fill), dashed ? line : alpha(line), dashed);
         mText.setTypeface(Typeface.DEFAULT_BOLD);
-        /* A word is lettered small enough to sit inside the ring. */
-        mText.setTextSize(rad[i] * (LABEL[i].length() > 1 ? 0.36f : 0.78f));
+        /* A word is lettered small enough to sit inside the ring: BLACK,
+         * the wider, is 3.14 em in bold Roboto, so at 0.42 of the radius
+         * its corners reach 0.68 of it (0.36, 0.2.9's, left a phone's
+         * small buttons about 9 dp letters). */
+        mText.setTextSize(rad[i] * (LABEL[i].length() > 1 ? 0.42f : 0.78f));
         mText.setColor(white(dashed ? text : alpha(text)));
         c.drawText(LABEL[i], cx[i], cy[i] - (mText.descent() + mText.ascent()) / 2, mText);
     }
