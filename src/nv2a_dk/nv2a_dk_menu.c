@@ -1404,6 +1404,30 @@ static void track_random_run(intptr_t a)
 }
 static void track_cancel_run(intptr_t a)
 { (void)a; recomp_music_track_cancel(); }
+#if defined(XBOXRECOMP_ENCORE_MENU)
+/* NEXT TRACK (Android, 0.2.10): the track after the one playing, in
+ * the PLAY A TRACK list's order, through the same commit (the latch,
+ * the override reconciliation and the [TRACK] line), so the
+ * now-playing banner names it as it does any pick. A second press
+ * before it plays steps on from the latched one; with nothing from
+ * the list playing yet, the staged pick plays. The playlist design's
+ * first stage: a menu row, and no gameplay button, which waits on a
+ * hands-on check that the D-pad is free in play. Host-side only:
+ * nothing in it reads a game value that needs proving. */
+static void track_next_run(intptr_t a)
+{
+    int pend = recomp_music_track_pending(), i;
+    (void)a;
+    i = pend >= 0 ? track_index_for_id((uint32_t)pend) : track_index_for_id(recomp_music_now_id());
+    if (i < 0) {
+        i = track_stage();
+        track_set(0, i < 0 ? 0 : i);
+        return;
+    }
+    track_set(0, (i + 1) % N_TRACKS);
+}
+#endif
+
 static int  track_pending(intptr_t a)
 { (void)a; return recomp_music_track_pending() >= 0; }
 
@@ -1797,8 +1821,15 @@ static const char *district_about(intptr_t a, char *buf, size_t n)
 static int  np_get(intptr_t a) { (void)a; if (s_np_cache < 0) s_np_cache = cfg_get("now_playing", 1) != 0; return s_np_cache; }
 static void np_set(intptr_t a, int on)
 { (void)a; on = !!on; cfg_set("now_playing", on); xbox_now_playing_enable(on); }
+/* Android (0.2.10) also names a menu pick on the banner (recomp_manual.c,
+ * the menu track consumer); the Switch keeps v0.6.0's three cases. */
+#if defined(XBOXRECOMP_ENCORE_MENU)
+#define NP_CASES "A PICK FROM PLAY A TRACK, NEXT TRACK OR RANDOM TRACK, A CUSTOM FILE, THE DJ MIX'S NEXT STREAM, OR AN AREA'S ASSIGNED TRACK"
+#else
+#define NP_CASES "A CUSTOM FILE, THE DJ MIX'S NEXT STREAM, OR AN AREA'S ASSIGNED TRACK"
+#endif
 static const char *np_about(intptr_t a, char *buf, size_t n)
-{ (void)a; snprintf(buf, n, "WHEN A TRACK YOU CHOSE STARTS -- A CUSTOM FILE, THE DJ MIX'S NEXT STREAM, OR AN AREA'S ASSIGNED TRACK -- ITS NAME APPEARS IN A SMALL PANEL ABOVE THE HEALTH BAR, THE ARTIST OVER THE TITLE, AND IS GONE IN A FEW SECONDS; A NAME TOO LONG FOR THE PANEL SCROLLS THROUGH IT, LOOPS TWICE, AND IS GONE. GAME TRACKS SHOW THEIR REAL NAMES; A CUSTOM TRACK SHOWS ITS FILE NAME, WITH UNDERSCORES AS SPACES, SO NAME THE FILE WHAT YOU WANT SHOWN. THE BAR NEEDS THE GAME-ASSETS SKIN'S ART AND FONT, LIKE THE MENU: WITHOUT THEM IT STAYS AWAY RATHER THAN SHOW IN THE WRONG DRESS."); return buf; }
+{ (void)a; snprintf(buf, n, "WHEN A TRACK YOU CHOSE STARTS -- " NP_CASES " -- ITS NAME APPEARS IN A SMALL PANEL ABOVE THE HEALTH BAR, THE ARTIST OVER THE TITLE, AND IS GONE IN A FEW SECONDS; A NAME TOO LONG FOR THE PANEL SCROLLS THROUGH IT, LOOPS TWICE, AND IS GONE. GAME TRACKS SHOW THEIR REAL NAMES; A CUSTOM TRACK SHOWS ITS FILE NAME, WITH UNDERSCORES AS SPACES, SO NAME THE FILE WHAT YOU WANT SHOWN. THE BAR NEEDS THE GAME-ASSETS SKIN'S ART AND FONT, LIKE THE MENU: WITHOUT THEM IT STAYS AWAY RATHER THAN SHOW IN THE WRONG DRESS."); return buf; }
 static const DkRow k_music_rows[] = {
     SECTION("MUSIC"),
     CHOICE("DJ MIX (NEXT STREAM)", "Which of the game's DJ mixes plays, instead of each area's own. Use Area Mix gives the choice back to the game. Left and right stage a pick; open the list and select it to apply it. It takes over on the next music stream the game starts, never mid-track. This session only.", music_get, music_set, k_music_names),
@@ -1806,6 +1837,9 @@ static const DkRow k_music_rows[] = {
     INFO("ABOUT THE MIX", "How the mix takes effect.", music_about),
     SECTION("TRACKS"),
     CHOICE("PLAY A TRACK", "Play one track now: the game's licensed songs, its standalones and every DJ set, from the game's own music table. Left and right stage a pick; open the list and select it to play it. It starts at the next in-play moment and runs until the game changes the music itself. Picking a track also resets the DJ mix above to USE AREA MIX; picking a set keeps that set as the mix. This session only.", track_get, track_set, k_track_names),
+#if defined(XBOXRECOMP_ENCORE_MENU)
+    BUTTON("NEXT TRACK", "Play the track after the one playing now, in the order of the Play a Track list, through the same latch: it starts at the next in-play moment, its name shows if Show Track Names is on, and it resets the DJ mix the same way a pick does. Press it again before it plays to step on. This session only.", track_next_run, NULL),
+#endif
     BUTTON("RANDOM TRACK", "Play a track picked at random from the same list as Play a Track, through the same latch: it starts at the next in-play moment, and resets the DJ mix the same way a pick does. This session only.", track_random_run, NULL),
     BUTTON("CANCEL PENDING TRACK", "Take back a latched track pick before it plays. There is nothing to cancel once it has started; by then the game is simply playing it.", track_cancel_run, track_pending),
     INFO("TRACK STATUS", "What is playing now, and what you have staged or latched.", track_status),

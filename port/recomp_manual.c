@@ -2702,7 +2702,17 @@ static void music_track_step(uint32_t flow, double state_at, double now)
               now, (unsigned)GetCurrentThreadId(), g_esp, id, state, mission, id9c, idb8);
       { uint32_t r = guest_call_cdecl(sub_00116F50, 0x00116F50u, 3, a);
         fprintf(stderr, "[TRACK] PlayBGM(%u) returned %08X; watch for the [BGM] line and its [ADXOPEN]\n",
-                id, r); } }
+                id, r); }
+#if defined(__ANDROID__)
+      /* Android (0.2.10): a menu pick -- PLAY A TRACK, NEXT TRACK,
+       * RANDOM TRACK -- names itself on the now-playing banner, the
+       * way an area's assigned track does (district step). Host-side
+       * only: the id is the one picked, named from kernel_file.c's
+       * table. The Switch keeps v0.6.0's three banner cases until it
+       * takes this line too (Sudo's lane, the handoff sheet). */
+      xbox_now_playing_notify_id(id);
+#endif
+    }
 }
 /* ---- the custom-track consumer: fire a latched pick on its carrier ---
  *
